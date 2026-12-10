@@ -1,0 +1,119 @@
+# Dragoman
+
+[English](README.md)
+
+*Dragoman（通译官）是奥斯曼帝国宫廷和各国驻奥斯曼使馆里的口译官。*
+
+在 Apple Silicon 上**完全本地运行**的中英**同声传译**：讲者还在说，译文就用克隆或预置的声音说出来。所有模型都在本机推理，不连任何云服务。
+
+```
+音频 → VAD + 流式 ASR → LocalAgreement 策略 → 翻译（Hy-MT2）→ 克隆音色 TTS → 音频
+```
+
+## 能做什么
+
+| 命令 | 用途 |
+|---|---|
+| `dragoman live` | 麦克风进，译音从耳机出 |
+| `dragoman file` | 离线处理音频文件：时间轴对齐的译音 + SRT 字幕 |
+| `dragoman serve` | WebSocket 服务，每个连接一路同传 |
+| `dragoman broadcast` | 会议模式：一路音源一路同传，同一局域网的人用手机打开网页，听译音或原声、看双语字幕 |
+| `extension/` | Chrome 扩展，经 `dragoman serve` 同传浏览器标签页里的声音（视频、网页会议） |
+
+可选功能：
+
+- **术语表**（`--glossary terms.tsv`）：固定术语的译法；实时模式下还会让识别偏向这些术语。
+- **音色**：按讲者性别配音色、克隆讲者本人，或克隆你提供的参考音。
+
+## 现状
+
+下面的数字都在一台 M3 Max（128 GB）上插电实测。每个数字的样本量和机器状态见 `docs/TECH-STACK.md`。
+
+- **延迟（EVS，从听到到说出）**：仓库自带的测试录音（合成语音）上的中位数。
+  - 中→英：约 2.4 秒。
+  - 英→中：约 4.2 秒（p90 6.3 秒）。它有意多等一会儿再开口，因为在真实讲座上，等得更短会让译音在分句中间断开。在那段讲座上约 3.9 秒。
+  - 作为参照，公开研究里人工同传约 3–4.6 秒。各研究口径不同，按 ±1 秒看。
+- **质量**：在 FLEURS 朗读语音上测。
+  - 用标准转写整句翻译，LLM 评审打 97–99 分（满分 100）。
+  - 完整的流式系统加真实识别，是 75–81 分。
+  - 瓶颈在识别（尤其专有名词），不在翻译。
+- **还没做到**：
+  - 没有回声消除，**必须戴耳机**。外放的声音被麦克风收进去，系统会把自己的译音再翻一遍。
+  - 真人讲话的录音测过，但没在真人现场讲话、真麦克风、真扬声器的实时环境里验证过。
+  - `dragoman broadcast` 没在手机和真实 Wi-Fi 上试过。它没有认证，只在可信的网络里用。
+
+## 环境要求
+
+- Apple Silicon 的 Mac（用到 MLX）。开发和测量都在 M3 Max / 128 GB 上做，更小的机器没测过。光翻译模型就有 17 GB。
+- Python 3.12。`pip install -e .` 会装好钉了版本的依赖（`pyproject.toml`）和 `dragoman` 命令。
+- `ffmpeg`。
+- llama.cpp 的 b11064 版本（旧版本会报 `unknown model architecture: 'hy_v3'`）。`dragoman setup` 会下载它。
+- Node.js，只有扩展的测试需要。
+- 模型，共 27 GB，用 `dragoman setup` 下载：
+  - 每个文件都从固定的提交下载，中断后重跑会续传，已经存在的文件不会被覆盖。`dragoman setup --list` 只列出还缺什么，不下载。
+  - `HF_ENDPOINT=https://hf-mirror.com` 可以换成 Hugging Face 镜像。
+  - CustomVoice TTS（4.5 GB）只用来重新生成测试录音，加 `--dev` 才下载。
+  - 每个模型的来源、放在哪个目录、许可证，见 `docs/DEVELOPMENT.md` §5。其中 Nemotron 和 Confucius4-R2T2 不是开源许可证（见下面的"许可证"）。
+  - 默认目录是 `~/Workspace/models/dragoman/`，设 `DRAGOMAN_MODELS` 可以换位置。
+
+## 快速开始
+
+```bash
+git clone https://github.com/yisiliu/dragoman && cd dragoman
+python3.12 -m venv .venv && . .venv/bin/activate   # 每开一个新终端都要再激活一次
+pip install -e .                                 # 把 dragoman 命令装进这个 venv
+dragoman setup                                   # 下载模型和 llama.cpp（27 GB），然后自动跑 check
+dragoman check                                   # Python 包、模型、工具：缺什么、该放到哪
+dragoman live --direction en                     # 你说英文，耳机里听中文（必须戴耳机）
+dragoman file talk.m4a --direction zh            # 中文文件 → 英文译音 + SRT
+dragoman broadcast --direction en --list-devices # 再加 --input-device N；终端会打印给听众的网址
+```
+
+`--direction` 填的是**源语言**。
+
+### 让编程 agent 代装
+
+上面的步骤都不需要交互输入，可以交给 agent（Claude Code、Codex 之类）去做。可以直接用这段提示词：
+
+> 克隆 https://github.com/yisiliu/dragoman ，按 README 的"快速开始"安装。没有 `ffmpeg` 就用 Homebrew 装。`dragoman setup` 放到后台跑（要下载 27 GB；中断了就再跑一次，会续传），然后跑 `dragoman check`，把还标着 ✗ 的项修好，直到它输出"就绪"。
+
+`dragoman live` 需要人来跑：它要用麦克风，第一次运行时 macOS 会弹出麦克风授权。
+
+## 文档
+
+| 文件 | 内容 |
+|---|---|
+| `docs/MANUAL.md` | `dragoman` 的使用手册 |
+| `docs/DEVELOPMENT.md` | 开发手册：测试、基准、模型、排障 |
+| `docs/TECH-STACK.md` | 现状设计和全部实测数字，以它为准 |
+| `docs/working-notes/` | 调研笔记（ASR、TTS、同传的业界水平，人工同传能做到什么）和优化过程记录。里面的文件路径是当时的目录结构 |
+| `docs/history/` | 早期设计和调研的存档。其中多数结论后来被推翻，以 TECH-STACK.md 为准 |
+
+## 测试
+
+```bash
+python -m unittest discover -s tests               # 在仓库根目录；纯逻辑，不需要模型，5 秒内跑完
+node --test extension/test/pcm.test.js
+```
+
+## 参与贡献
+
+欢迎提 issue 和 pull request，中英文都可以。[`CONTRIBUTING.md`](CONTRIBUTING.md)（英文）讲怎么搭环境、不下载模型能测什么、项目遵守哪些规则。[`ROADMAP.md`](ROADMAP.md)（英文）列出还没做的事：没做过的验证、增加别的语言对要改哪些地方、缺的功能、已知缺陷。
+
+## 许可证
+
+代码以 **GNU 通用公共许可证第 3 版或任何更新版本**（GPL-3.0-or-later）发布，全文见 `LICENSE`。
+
+模型和工具不在本仓库里，各自遵守自己的许可证：
+
+| 许可证 | 组件 |
+|---|---|
+| Apache-2.0 | Hy-MT2（翻译）、Qwen3-TTS（语音合成）、X-ASR（中文识别）。X-ASR 流式文件所在的作者仓库，许可证未核实 |
+| NVIDIA Open Model License | Nemotron（英文识别） |
+| 网易有道模型使用许可协议，非 OSI 许可 | Confucius4-R2T2（离线识别，只有 `dragoman file` 用） |
+| MIT | silero-vad、llama.cpp |
+| 未核实 | CAM++ 声纹模型（讲者跟踪用） |
+
+`bench/fixtures/` 和 `src/dragoman/assets/` 里的音频由 Qwen3-TTS CustomVoice 的预置音色合成（Apache-2.0），音色池那几段合成后又做了变速。没有任何真人录音。
+
+英文测试文本是 [Leiden Declaration on Artificial Intelligence and Mathematics](https://leidendeclaration.ai/)（2026）的前言，版权归其作者。

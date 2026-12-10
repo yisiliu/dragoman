@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.DS_Store
+*.tgz
+/bench/bench-data/
+/bench/demo-out/
+.venv/
+build/
+dist/

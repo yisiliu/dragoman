@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dragoman"
+version = "0.1.0"
+description = "Local Chinese-English simultaneous speech interpretation on Apple Silicon"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Yisi Liu" }]
+keywords = ["simultaneous interpretation", "speech translation", "streaming ASR", "TTS", "MLX", "Apple Silicon"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: MacOS X",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Multimedia :: Sound/Audio :: Speech",
+]
+# the versions this project is measured with; also needed outside pip: ffmpeg, and the models and
+# llama.cpp build that `dragoman setup` downloads
+dependencies = [
+    "numpy==2.5.2",
+    "scipy==1.18.0",
+    "sherpa-onnx==2.0.3",
+    "sounddevice==0.5.6",
+    "soundfile==0.14.0",
+    "websockets==17.2",
+    "mlx==0.32.5",
+    "mlx-audio==0.6.9",
+    "transformers==5.15.1",   # pulled in by mlx-audio; pinned to the measured version
+]
+
+[project.urls]
+Repository = "https://github.com/yisiliu/dragoman"
+Issues = "https://github.com/yisiliu/dragoman/issues"
+
+[project.optional-dependencies]
+bench = ["jiwer==4.0.0", "pyarrow==25.0.1"]   # simbench / tts_bench / termbench
+
+[project.scripts]
+dragoman = "dragoman.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dragoman = ["assets/*", "assets/voices/*", "web/*"]

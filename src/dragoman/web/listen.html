@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>同声传译</title>
+<style>
+  :root { color-scheme: light dark; --fg: #111; --dim: #6b7280; --bg: #fafafa; --card: #fff; --line: #e5e7eb; --accent: #2563eb; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f3f4f6; --dim: #9ca3af; --bg: #0b0c0f; --card: #15171c; --line: #262a33; --accent: #60a5fa; } }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; font: 16px/1.6 system-ui, -apple-system, "PingFang SC", sans-serif;
+         color: var(--fg); background: var(--bg); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; flex: 1; font-weight: 600; }
+  #status { font-size: 13px; color: var(--dim); }
+  #status.live::before { content: "● "; color: #16a34a; }
+  #status.down::before { content: "● "; color: #dc2626; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-y: auto; }
+  section h2 { font-size: 12px; font-weight: 500; color: var(--dim); margin: 0 0 4px; }
+  #interp { flex: 3; font-size: 20px; line-height: 1.7; }
+  #source { flex: 2; font-size: 15px; color: var(--dim); }
+  #source .now { color: var(--fg); opacity: .75; }
+  footer { padding: 10px 14px 14px; border-top: 1px solid var(--line); }
+  #start { width: 100%; padding: 14px; font-size: 17px; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; }
+  #channels { display: none; gap: 8px; }
+  #channels button { flex: 1; padding: 12px 4px; font-size: 15px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  #channels button.on { color: #fff; background: var(--accent); border-color: var(--accent); }
+  #hint { font-size: 12px; color: var(--dim); margin: 8px 0 0; text-align: center; }
+</style>
+</head>
+<body>
+<header><h1>同声传译</h1><span id="status">未连接</span></header>
+<main>
+  <section id="interp"><h2>译文</h2><div id="interpText"></div></section>
+  <section id="source"><h2>原文</h2><div><span id="sourceDone"></span><span id="sourceNow" class="now"></span></div></section>
+</main>
+<footer>
+  <button id="start">开始收听</button>
+  <div id="channels">
+    <button data-ch="interp" class="on">听译音</button>
+    <button data-ch="source">听原声</button>
+    <button data-ch="none">只看字幕</button>
+  </div>
+  <p id="hint">请戴耳机。锁屏后声音可能中断，收听时请保持屏幕常亮。</p>
+</footer>
+<script>
+"use strict";
+// Plain http on a LAN is not a secure context: no AudioWorklet, no WebCodecs, no wake lock.
+// So: mu-law frames over a WebSocket, upsampled by an integer factor and scheduled as buffers.
+const OUT = 48000, CUSHION = 0.25, MAX_AHEAD = 3.0, KEEP = 400;
+const MU = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const u = ~i & 0xff, mag = ((((u & 0x0f) << 3) + 132) << ((u >> 4) & 7)) - 132;
+  MU[i] = (u & 0x80 ? -mag : mag) / 32768;
+}
+const $ = (id) => document.getElementById(id);
+let ctx = null, ws = null, channel = "interp", rates = { interp: 24000, source: 16000 };
+let next = 0, last = 0, retry = 1000;
+
+function setStatus(text, cls) { $("status").textContent = text; $("status").className = cls || ""; }
+
+/** One frame: mu-law bytes at rates[channel] -> 48 kHz by linear interpolation, carried across frames. */
+function play(bytes) {
+  if (!ctx || channel === "none") return;
+  const k = Math.round(OUT / rates[channel]), n = bytes.length;
+  const now = ctx.currentTime;
+  if (next - now > MAX_AHEAD) return;                         // far behind (a burst after a stall): skip, do not pile up
+  if (next < now + 0.02) { next = now + CUSHION; last = 0; }   // first frame after a pause: a cushion against jitter
+  const buf = ctx.createBuffer(1, n * k, OUT), out = buf.getChannelData(0);
+  for (let i = 0, o = 0; i < n; i++) {
+    const s = MU[bytes[i]];
+    for (let j = 1; j <= k; j++) out[o++] = last + (s - last) * j / k;
+    last = s;
+  }
+  const node = ctx.createBufferSource();
+  node.buffer = buf;
+  node.connect(ctx.destination);
+  node.start(next);
+  next += buf.duration;
+}
+
+function tail(el, text) { el.textContent = text.length > KEEP ? "…" + text.slice(-KEEP) : text; el.parentElement.closest("section").scrollTop = 1e9; }
+let interpText = "", sourceDone = "";
+function show(ev) {
+  if (ev.kind === "interp") {
+    interpText += (interpText && !/[一-鿿]/.test(ev.text) ? " " : "") + ev.text;
+    tail($("interpText"), interpText);
+  } else if (ev.kind === "final") {
+    sourceDone += ev.text + " ";
+    tail($("sourceDone"), sourceDone);
+    $("sourceNow").textContent = "";
+  } else if (ev.kind === "partial") {
+    $("sourceNow").textContent = ev.text;
+    $("source").scrollTop = 1e9;
+  }
+}
+
+function connect() {
+  setStatus("连接中…");
+  ws = new WebSocket(`ws://${location.host}/listen?ch=${ctx ? channel : "none"}`);   // no audio is sent before the tap
+  ws.binaryType = "arraybuffer";
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") return play(new Uint8Array(e.data));
+    const ev = JSON.parse(e.data);
+    if (ev.kind === "hello") {
+      rates = ev.rates;
+      retry = 1000;
+      setStatus(ev.direction === "en" ? "英 → 中" : "中 → 英", "live");
+      if (!interpText) ev.recent.forEach(show);
+    } else show(ev);
+  };
+  ws.onclose = () => {
+    setStatus("已断开，正在重连…", "down");
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 8000);
+  };
+}
+
+$("start").onclick = () => {
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: OUT });
+  ctx.resume();
+  $("start").style.display = "none";
+  $("channels").style.display = "flex";
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch: channel }));
+};
+for (const b of document.querySelectorAll("#channels button")) {
+  b.onclick = () => {
+    channel = b.dataset.ch;
+    next = 0;
+    document.querySelectorAll("#channels button").forEach((x) => x.classList.toggle("on", x === b));
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch: channel }));
+    if (ctx) ctx.resume();
+  };
+}
+document.addEventListener("visibilitychange", () => { if (ctx && !document.hidden) ctx.resume(); });
+connect();   // subtitles need no tap; sound starts with the button
+</script>
+</body>
+</html>
