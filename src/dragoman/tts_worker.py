@@ -10,6 +10,8 @@ import threading
 
 import numpy as np
 
+from dragoman.langs import LANGS
+
 
 def _trim_tail(pcm, sr, win=0.02, rel=0.08, max_trim=0.25, fade=0.05):
     """Remove trailing near-silent hiss from a TTS segment, keeping soft finals. Hiss is what
@@ -154,7 +156,7 @@ class InProcessTTS:
             from dragoman.tempo import Wsola
             stretch = Wsola(self.sr, tempo)
         gen_kwargs = dict(
-            text=text, lang_code=lang, speed=self.speed, temperature=self.temperature,
+            text=text, lang_code=LANGS[lang].tts if lang in LANGS else lang, speed=self.speed, temperature=self.temperature,
             repetition_penalty=self.rep_penalty,
             stream=True, streaming_interval=self.interval,
             streaming_context_size=25, verbose=False,
@@ -167,7 +169,7 @@ class InProcessTTS:
                 ref_audio, ref_text = self._ref(voice) if voice else (self.clone_audio, self.clone_text)
                 gen_kwargs.update(ref_audio=ref_audio, ref_text=ref_text)
         else:
-            gen_kwargs["voice"] = self.voice[lang]
+            gen_kwargs["voice"] = self.voice.get(lang, self.voice["en"])
         gen = self.model.generate(**gen_kwargs)
         # hold back only as much as _trim_tail may cut (0.25s) plus its fade, not a whole chunk:
         # holding the chunk made every unit start one chunk (0.16s of synthesis) late
@@ -205,6 +207,9 @@ class InProcessTTS:
     def busy(self):
         return False  # synth() is synchronous
 
+    def cancel(self, upto):
+        pass  # synchronous: nothing is ever waiting
+
     def drain(self):
         pass
 
@@ -212,19 +217,60 @@ class InProcessTTS:
         pass
 
 
-def _serve(in_q, out_q, model_path, tts_kwargs):
-    tts = InProcessTTS(model_path, **tts_kwargs)
+class _Cancelled(Exception):
+    pass
+
+
+def _serve(in_q, out_q, model_path, tts_kwargs, cancelled=None):
+    """`cancelled` is a shared integer: units numbered up to it are not wanted any more."""
+    def gone(seq):
+        return cancelled is not None and seq <= cancelled.value
+
+    try:
+        tts = InProcessTTS(model_path, **tts_kwargs)
+    except Exception as e:
+        out_q.put(("failed", repr(e)))
+        return
     out_q.put(("ready", tts.sr))
     while True:
         item = in_q.get()
         if item is None:
             break
         seq, lang, text, tempo, voice = item
+
+        def send(s, pcm, first):
+            if gone(s):   # cancelled while it was being made: stop making it
+                raise _Cancelled
+            out_q.put(("audio", s, pcm, first))
+
         try:
-            tts.synth(seq, lang, text, lambda s, pcm, first: out_q.put(("audio", s, pcm, first)), tempo, voice)
+            if not gone(seq):
+                tts.synth(seq, lang, text, send, tempo, voice)
+        except _Cancelled:
+            pass
         except Exception as e:  # keep serving: one bad segment must not silence the rest
             out_q.put(("error", seq, repr(e)))
         out_q.put(("done", seq))
+
+
+def await_ready(out_q, proc, timeout=180.0, poll=0.5):
+    """The sample rate once the child has loaded its model. A cold load takes 12 s (measured);
+    a child that died or never reports is an error, not a wait without end."""
+    import queue
+    import time
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            kind, value = out_q.get(timeout=poll)
+        except queue.Empty:
+            if not proc.is_alive():
+                raise RuntimeError("the TTS process died while loading its model") from None
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"the TTS process was not ready after {timeout:.0f} s") from None
+            continue
+        if kind == "ready":
+            return value
+        raise RuntimeError(f"the TTS process could not load its model: {value}")
 
 
 class TtsProcess:
@@ -234,11 +280,15 @@ class TtsProcess:
     def __init__(self, model_path, **tts_kwargs):
         ctx = mp.get_context("spawn")
         self._in, self._out = ctx.Queue(), ctx.Queue()
-        self._proc = ctx.Process(target=_serve, args=(self._in, self._out, model_path, tts_kwargs),
+        self._cancelled = ctx.Value("q", 0)
+        self._proc = ctx.Process(target=_serve, args=(self._in, self._out, model_path, tts_kwargs, self._cancelled),
                                  daemon=True)
         self._proc.start()
-        kind, self.sr = self._out.get()
-        assert kind == "ready"
+        try:
+            self.sr = await_ready(self._out, self._proc)
+        except RuntimeError:
+            self._proc.terminate()
+            raise
         self._callbacks = {}
         self._idle = threading.Event()
         self._idle.set()
@@ -249,18 +299,27 @@ class TtsProcess:
         self._idle.clear()
         self._in.put((seq, lang, text, tempo, voice))
 
+    def cancel(self, upto):
+        """Units numbered up to `upto` are dropped: not synthesized if still waiting, cut short if
+        under way, and whatever of them is already on its way here is not delivered."""
+        with self._cancelled.get_lock():   # called from two threads: it must never go back
+            self._cancelled.value = max(self._cancelled.value, upto)
+
     def _read(self):
         while True:
-            ev = self._out.get()
-            if ev[0] == "audio":
-                _, seq, pcm, first = ev
+            self._handle(self._out.get())
+
+    def _handle(self, ev):
+        if ev[0] == "audio":
+            _, seq, pcm, first = ev
+            if seq > self._cancelled.value:
                 self._callbacks[seq](seq, pcm, first)
-            elif ev[0] == "error":
-                print(f"[tts] seq{ev[1]} failed: {ev[2]}", flush=True)
-            elif ev[0] == "done":
-                del self._callbacks[ev[1]]
-                if not self._callbacks:
-                    self._idle.set()
+        elif ev[0] == "error":
+            print(f"[tts] seq{ev[1]} failed: {ev[2]}", flush=True)
+        elif ev[0] == "done":
+            del self._callbacks[ev[1]]
+            if not self._callbacks:
+                self._idle.set()
 
     def busy(self):
         """A unit is still being synthesized: more audio is on its way to the speaker."""

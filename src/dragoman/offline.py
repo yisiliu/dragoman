@@ -20,14 +20,15 @@ from dragoman.align import schedule, split_long, srt, times_from_partials
 from dragoman.asr_worker import asr_events
 from dragoman.config import clone_ref, clone_setup
 from dragoman.mt_client import MtClient
+from dragoman.langs import pair, spaced
 from dragoman.profiles import profile
 
 SR_IN, SR_OUT = 16000, 24000
-_SPLIT = {"en": re.compile(r"(?<=[.?!])\s+(?=\S)"), "zh": re.compile(r"(?<=[。？！])")}
+_SPLIT = {True: re.compile(r"(?<=[.?!])\s+(?=\S)"), False: re.compile(r"(?<=[。？！])")}   # by langs.spaced
 
 
 def split_sentences(text, direction):
-    return [s.strip() for s in _SPLIT[direction].split(text) if s.strip()]
+    return [s.strip() for s in _SPLIT[spaced(direction)].split(text) if s.strip()]
 
 
 _ALT = re.compile(r"^([^/]{4,})(?<!\d)/(?!\d)([^/]{4,})$")
@@ -72,9 +73,10 @@ def transcribe(x16k, direction, asr_dir, max_sec=8.0, min_sec=3.0):
 
 
 def interpret_file(wav_in, direction, out_wav, layout="stereo", clone_audio=None, clone_text=None,
-                   max_speed=1.3, write_srt=True, log=print, glossary=None):
-    p = profile("offline", direction)
-    target = "zh" if direction == "en" else "en"
+                   max_speed=1.3, write_srt=True, log=print, glossary=None, clone_lang=None):
+    lp = pair(direction)
+    direction, target = lp
+    p = profile("offline", lp)
     x, sr = sf.read(wav_in, dtype="float32")
     if x.ndim > 1:
         x = x.mean(axis=1)
@@ -93,13 +95,13 @@ def interpret_file(wav_in, direction, out_wav, layout="stereo", clone_audio=None
     log("[2/4] translating")
     translations, history = [], ""
     for _, _, text in sentences:
-        t = pick_one_alternative(mt.translate_prefix(direction, history, "", text, "", True))
+        t = pick_one_alternative(mt.translate_prefix(lp, history, "", text, "", True))
         translations.append(t)
         history = text
 
     log("[3/4] synthesizing")
     from dragoman.tts_worker import InProcessTTS
-    ref_audio, ref_text = (clone_setup(clone_audio, clone_text, target) if clone_audio else clone_ref(target))
+    ref_audio, ref_text = (clone_setup(clone_audio, clone_text, target, clone_lang) if clone_audio else clone_ref(target))
     tts = InProcessTTS(p["tts_model"], clone_audio=ref_audio, clone_text=ref_text,
                        temperature=p["tts_temperature"], rep_penalty=p["tts_rep_penalty"], context_chain=False)
     speech = []

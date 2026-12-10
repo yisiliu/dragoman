@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Dragoman 同传",
+  "name": "__MSG_extName__",
+  "default_locale": "en",
   "version": "0.1.0",
-  "description": "把当前标签页的语音送进本机的 dragoman serve，在页面里播放同传译音并显示字幕。",
+  "description": "__MSG_extDescription__",
   "permissions": ["tabCapture", "offscreen", "activeTab", "scripting", "storage"],
-  "action": { "default_title": "同传这个标签页", "default_popup": "popup.html" },
+  "action": { "default_title": "__MSG_actionTitle__", "default_popup": "popup.html" },
   "background": { "service_worker": "background.js", "type": "module" }
 }

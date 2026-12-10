@@ -1,6 +1,7 @@
 import unittest
 
-from dragoman.t3po_policy import T3po, user_message
+import benchpath  # noqa: F401
+from t3po_policy import T3po, user_message
 
 
 class Fake:

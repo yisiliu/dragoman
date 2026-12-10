@@ -14,7 +14,8 @@ from scipy.signal import resample_poly
 
 from dragoman import mt_server
 from dragoman.config import TTS_MODEL, clone_ref, clone_setup, product
-from dragoman.pipeline import run_pipeline
+from dragoman.langs import pair
+from pipeline import run_pipeline
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo-out")
 
@@ -39,7 +40,7 @@ def main():
     sf.write(clip, src, sr, subtype="PCM_16")
 
     mt_server.ensure()
-    target = "zh" if args.direction == "en" else "en"
+    target = pair(args.direction).target
     ref_audio, ref_text = (clone_setup(args.clone_audio, args.clone_text, target) if args.clone_audio
                            else clone_ref(target))
     segments = {}

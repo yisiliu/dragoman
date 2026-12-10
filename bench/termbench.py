@@ -27,6 +27,7 @@ import numpy as np
 import soundfile as sf
 
 from dragoman.glossary import count
+from dragoman.langs import pair
 from simbench import DATA, GAP
 
 REALSI_CLIPS = ["zh2en-09-sport", "zh2en-07-ent", "zh2en-06-env"]
@@ -120,7 +121,7 @@ def prep_acl():
 
 
 def score(direction, stem, trace_path, run_path=None):
-    tgt = "zh" if direction == "en" else "en"
+    tgt = pair(direction).target
     manifest = json.load(open(f"{DATA}/{stem}.json"))
     spec = json.load(open(f"{DATA}/{stem}.terms.json"))
     trace = [json.loads(l) for l in open(trace_path)]

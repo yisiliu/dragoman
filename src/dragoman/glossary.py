@@ -10,6 +10,8 @@ One file, `source<TAB>target` per line (a line with no target only helps the rec
 import itertools
 import re
 
+from dragoman.langs import spaced
+
 _PUNCT = re.compile(r"[^\w\s]|_")
 
 
@@ -26,7 +28,7 @@ def load(path):
 
 def _norm(text, lang):
     text = _PUNCT.sub(" ", text).lower()
-    return re.sub(r"\s+", "", text) if lang == "zh" else f" {' '.join(text.split())} "
+    return f" {' '.join(text.split())} " if spaced(lang) else re.sub(r"\s+", "", text)
 
 
 def count(term, text, lang):

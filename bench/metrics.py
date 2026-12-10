@@ -8,7 +8,7 @@ speech lag = how far behind an ideal interpreter the whole stream is heard (see 
 import re
 from difflib import SequenceMatcher
 
-from dragoman.latency import tokens
+from latency import tokens
 
 _PUNCT = re.compile(r"[\s，。！？、；：,\.!?;:\"'“”‘’（）()\[\]<>《》\-—…·]+")
 

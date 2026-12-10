@@ -1,6 +1,7 @@
 import unittest
 
-from dragoman.latency import chrf, laal, tokens
+import benchpath  # noqa: F401
+from latency import chrf, laal, tokens
 
 
 class LaalTest(unittest.TestCase):

@@ -71,12 +71,13 @@ async function start({ streamId, direction, mode, voices, url }) {
       const event = JSON.parse(e.data);
       // the server drops audio until its models are loaded, and says when they are
       if (event.kind === "ready") report("running");
+      else if (event.kind === "error") report("error", event.text);   // an unknown direction, or the recognizer died
       else chrome.runtime.sendMessage({ target: "background", type: "text", event });
     } else {
       player.port.postMessage(e.data, [e.data]);
     }
   };
-  ws.onerror = () => report("error", `连不上 ${url}，先在终端运行 dragoman serve`);
+  ws.onerror = () => report("error", `cannot-connect ${url}`);   // popup.js words it in the user's language
   ws.onclose = () => {
     if (session && session.ws === ws) report("stopped");
   };

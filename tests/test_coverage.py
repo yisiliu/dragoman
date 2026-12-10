@@ -1,6 +1,7 @@
 import unittest
 
-from dragoman.metrics import coverage
+import benchpath  # noqa: F401
+from metrics import coverage
 
 
 class CoverageTest(unittest.TestCase):

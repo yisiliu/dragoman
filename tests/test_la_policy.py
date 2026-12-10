@@ -31,6 +31,16 @@ class LocalAgreementTest(unittest.TestCase):
         utt = la.update("Mathematicians have a choice about how to adopt AI", now=3.0)
         self.assertEqual(utt.text, "数学家可以选择")
 
+    def test_a_full_stop_that_arrives_after_the_pause_closed_its_sentence_is_not_translated(self):
+        # the recognizer prints the full stop when the next sentence starts; by then the idle
+        # rule has closed the sentence, and ". The Great Pyramid" went to the translator as it was
+        mt = ScriptedMT(["今天还在", "今天还在。", "大金字塔"])
+        la = LocalAgreement(mt, "en", holdback=0)
+        la.update("that is still standing today", now=5.0)
+        la.idle(7.0)
+        la.update("that is still standing today. The Great Pyramid", now=9.0)
+        self.assertEqual(mt.calls[-1]["source"], "The Great Pyramid")
+
     def test_what_was_spoken_is_forced_as_the_prefix_of_later_hypotheses(self):
         mt = ScriptedMT(["数学家可以选择是否", "数学家可以选择如何", "数学家可以选择如何采用"])
         la = LocalAgreement(mt, "en", holdback=0)

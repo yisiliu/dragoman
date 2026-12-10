@@ -54,6 +54,13 @@ class Mixer:
         with self.lock:
             self.interp.add(pcm)
 
+    def clear_interp(self):
+        """Drop the interpretation that has not been read yet; -> the seconds dropped."""
+        with self.lock:
+            dropped = self.interp.queued / self.sr
+            self.interp = _Track()
+        return dropped
+
     def backlog(self):
         """Seconds of interpretation queued but not yet read."""
         return self.interp.queued / self.sr

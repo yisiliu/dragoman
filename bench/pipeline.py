@@ -18,11 +18,12 @@ import wave
 import numpy as np
 
 from dragoman.asr_worker import run_asr_worker
-from dragoman.config import MT_STYLE, MT_URL
+from dragoman.config import MT_STYLE, MT_URL, product
 from dragoman.controller import Interpreter
 from dragoman.la_policy import LaSession, supersede
+from dragoman.langs import pair, tag
 from dragoman.mt_client import MtClient
-from dragoman.playback import PlaybackClock
+from playback import PlaybackClock
 from dragoman.tempo import tempo_for
 from dragoman.tts_worker import InProcessTTS, TtsProcess
 
@@ -53,16 +54,31 @@ def write_wav(path, pcm, sr):
         w.writeframes(data.tobytes())
 
 
-def run_pipeline(wav, direction, tts_model, out_wav, event_log,
-                 mt_url=MT_URL, mt_style=MT_STYLE,
-                 tts_voice_zh="Vivian", tts_voice_en="Ryan",
-                 tts_clone_audio=None, tts_clone_text=None, tts_speed=1.0,
-                 tts_temperature=0.7, tts_context_chain=False, tts_rep_penalty=1.05,
-segments=None, rule2=0.6, rule3=15.0, commit_interval=None, waitk=False,
-                 min_chars=12, interpret_mode=False, write_min=25, max_s=180,
-                 decision="mt", tts_process=False, holdback=2, idle_sec=1.5,
-                 speak_units=(4, 16), min_growth=0, tts_max_tempo=1.0, tts_ref_max_tempo=1.0,
-                 speak_eager=(0, 0.0), tts_trim_head=False, voices=""):
+# the sentence-level path this project started with (bench.py --profile sentence): whole
+# utterances, one-shot translation, preset voices, nothing of what was tuned since
+LEGACY_SENTENCE = dict(
+    tts_temperature=0.7, tts_context_chain=False, tts_rep_penalty=1.05, rule2=0.6, rule3=15.0, waitk=False,
+    min_chars=12, interpret_mode=False, write_min=25, max_s=180, decision="mt", tts_process=False, holdback=2,
+    idle_sec=1.5, speak_units=(4, 16), min_growth=0, tts_max_tempo=1.0, tts_ref_max_tempo=1.0,
+    speak_eager=(0, 0.0), tts_trim_head=False, voices="")
+
+
+def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, mt_style=MT_STYLE,
+                 tts_voice_zh="Vivian", tts_voice_en="Ryan", tts_clone_audio=None, tts_clone_text=None,
+                 tts_speed=1.0, segments=None, commit_interval=None, **overrides):
+    """`overrides` are config keys laid over config.product(direction): called with none, this
+    runs the shipped configuration. It used to carry defaults of its own (the legacy sentence
+    path), so a caller that forgot to pass the product config measured another system."""
+    lp = pair(direction)
+    direction = lp.source   # below, `direction` is the language heard, as the recognizer wants it
+    cfg = product(lp)
+    unknown = sorted(set(overrides) - set(cfg))
+    if unknown:
+        raise TypeError(f"run_pipeline: not a config key: {', '.join(unknown)}")
+    cfg.update(overrides)
+    (tts_temperature, tts_context_chain, tts_rep_penalty, rule2, rule3, waitk, min_chars, interpret_mode,
+     write_min, max_s, decision, tts_process, holdback, idle_sec, speak_units, min_growth, tts_max_tempo,
+     tts_ref_max_tempo, speak_eager, tts_trim_head, voices) = (cfg[k] for k in LEGACY_SENTENCE)
     ctx = mp.get_context("spawn")
     asr_in = ctx.Queue(maxsize=64)
     asr_out = ctx.Queue()
@@ -115,7 +131,7 @@ segments=None, rule2=0.6, rule3=15.0, commit_interval=None, waitk=False,
 
     interp = Interpreter(mt, direction, write_min=write_min, max_s=max_s, decision=decision)
     tts_seq = 0         # spoken-segment counter
-    lang = "zh" if direction == "en" else "en"
+    lang = lp.target
     speaker = PlaybackClock()  # virtual speaker: file replay has no audio device
     caster = None
     if voices and voices != "fixed":
@@ -167,7 +183,7 @@ segments=None, rule2=0.6, rule3=15.0, commit_interval=None, waitk=False,
     x = read_wav_16k(wav)
     dur = len(x) / SR_ASR
     t0 = time.perf_counter()
-    emit(event="start", file=wav, direction=direction, dur=dur)
+    emit(event="start", file=wav, direction=tag(lp), dur=dur)
 
     feed_t0 = [time.perf_counter()]
 
@@ -213,7 +229,7 @@ segments=None, rule2=0.6, rule3=15.0, commit_interval=None, waitk=False,
     feeder_th.start()
 
     session = LaSession(
-        mt, direction, holdback, idle_sec, speak_units, min_growth, eager=speak_eager,
+        mt, lp, holdback, idle_sec, speak_units, min_growth, eager=speak_eager,
         queued=lambda: float("inf") if tts.busy() else speaker.backlog(time.perf_counter()),
     ) if decision == "la" else None
     src_seen = (0.0, time.perf_counter())  # (source time of the newest ASR event, wall time it arrived)
@@ -265,6 +281,8 @@ segments=None, rule2=0.6, rule3=15.0, commit_interval=None, waitk=False,
 
     tts.drain()
     tts.close()
+    if caster:
+        caster.close()
     asr_p.join(timeout=10)
     if asr_p.is_alive():
         asr_p.terminate()

@@ -12,6 +12,7 @@ import soundfile as sf
 from mlx_audio.tts.utils import load_model
 
 from dragoman.config import ASSETS, TTS_MODEL_PRESET
+from dragoman.langs import LANGS
 
 FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures")
 
@@ -40,23 +41,30 @@ TEXT_ZH = (
 REF = {
     "zh": ("Vivian", "大家好，欢迎收听今天的节目。接下来我会用平稳清晰的语速，为大家介绍这次会议的主要内容。"),
     "en": ("Ryan", "Hello everyone, and welcome to today's session. I will walk you through the main points of this meeting in a calm and clear voice."),
+    "es": ("Ryan", "Hola a todos, y bienvenidos a la sesión de hoy. Voy a repasar con ustedes los puntos principales de esta reunión, con una voz tranquila y clara."),
 }
 
 
 def synth(model, text, lang, voice):
     chunks = [np.asarray(r.audio, dtype=np.float32)
-              for r in model.generate(text=text, lang_code=lang, voice=voice, stream=True,
+              for r in model.generate(text=text, lang_code=LANGS[lang].tts, voice=voice, stream=True,
                                       streaming_interval=0.5, streaming_context_size=25,
                                       temperature=0.7, verbose=False)]
     return np.concatenate(chunks)
 
 
 def main():
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ref", nargs="+", choices=sorted(REF), metavar="LANG",
+                    help="only (re)make the voice reference of these languages; the test recordings and the "
+                         "other references stay as they are (every number measured with them stays valid)")
+    args = ap.parse_args()
     os.makedirs(FIXTURES, exist_ok=True)
     model = load_model(TTS_MODEL_PRESET)
     sr = model.sample_rate
-    for name, text, lang, voice in (("en_declaration", TEXT_EN, "en", "Ryan"),
-                                    ("zh_talk", TEXT_ZH, "zh", "Vivian")):
+    for name, text, lang, voice in (() if args.ref else (("en_declaration", TEXT_EN, "en", "Ryan"),
+                                                         ("zh_talk", TEXT_ZH, "zh", "Vivian"))):
         tmp = os.path.join(FIXTURES, f"{name}.24k.wav")
         sf.write(tmp, synth(model, text, lang, voice), sr)
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", tmp, "-ar", "16000", "-ac", "1",
@@ -65,7 +73,17 @@ def main():
         with open(os.path.join(FIXTURES, f"{name}.txt"), "w", encoding="utf-8") as f:
             f.write(text)
     for lang, (voice, text) in REF.items():
-        sf.write(os.path.join(ASSETS, f"ref_{lang}.wav"), synth(model, text, lang, voice), sr)
+        if args.ref and lang not in args.ref:
+            continue
+        from make_voices import says
+        for _ in range(8):   # a reference is cloned at its own pace: one read at under 1.7 tokens a second is too slow
+            pcm = synth(model, text, lang, voice)
+            if says(pcm, sr, text, lang, max_sec_per_token=0.6 if lang in ("zh", "en") else 0.58):
+                break
+            print(f"ref_{lang}: {len(pcm) / sr:.1f}s, not usable, again")
+        else:
+            raise SystemExit(f"ref_{lang}: no usable clip in 8 attempts")
+        sf.write(os.path.join(ASSETS, f"ref_{lang}.wav"), pcm, sr)
         with open(os.path.join(ASSETS, f"ref_{lang}.txt"), "w", encoding="utf-8") as f:
             f.write(text)
 

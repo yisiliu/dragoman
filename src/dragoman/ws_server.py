@@ -1,15 +1,20 @@
 """WebSocket front for LiveInterpreter (needs the `websockets` package). One connection =
 one interpretation session.
 
-client -> server   binary: 16 kHz mono int16 PCM, any chunk size; text "EOS" when done
+client -> server   binary: 16 kHz mono int16 PCM, any chunk size; text "EOS" when done;
+                   text "CANCEL": drop what has not been heard yet (queued audio, the sentence
+                   in progress); text "DIRECTION zh-en": change the languages without a new
+                   session (answered by {"kind": "direction", "direction", "target"}, or by
+                   {"kind": "error"} for a pair that is not known - the session goes on)
 server -> client   text: JSON {"kind": "ready"} once the models are loaded (3 s warm, 12 s cold,
                    measured; every session loads them); audio sent before "ready" is
                    DROPPED - a live source cannot be paused, and queueing it
                    made the first sentences come out 11 s late in one burst;
                    then binary: 24 kHz int16 PCM frames every 100 ms (interleaved stereo for
                    stereo/dual, mono for mono); text: JSON {"kind", "text", "src"}
-Query string: ws://host:port/?direction=zh&layout=stereo&voices=speaker overrides the server
-defaults (voices: pool / speaker / fixed, see dragoman/voices.py).
+Query string: ws://host:port/?direction=zh-en&layout=stereo&voices=speaker overrides the server
+defaults (voices: pool / speaker / fixed, see dragoman/voices.py). A value that is not known
+gets {"kind": "error", "text": ...} and the connection is closed (1008).
 
 Tested 2026-10-09 over a real socket in stereo and mono layouts (a wav streamed at
 realtime pace; audio frames and text events received, EOS drained the tail).
@@ -21,16 +26,43 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 
 from dragoman.api import SR_OUT, LiveInterpreter
+from dragoman.i18n import t
+from dragoman.langs import choices
 
 FRAME = int(0.1 * SR_OUT)
 
 
-async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voices):
+def control(msg):
+    """A text message from the client -> ("eos" | "cancel" | "direction" | "unknown", argument)."""
+    words = msg.split()
+    if words == ["EOS"]:
+        return "eos", None
+    if words == ["CANCEL"]:
+        return "cancel", None
+    if len(words) == 2 and words[0] == "DIRECTION":
+        return ("direction", words[1]) if words[1] in ALLOWED["direction"] else ("unknown", words[1])
+    return "unknown", msg
+ALLOWED = dict(direction=tuple(choices()), layout=("stereo", "dual", "mono"), voices=("pool", "speaker", "fixed"))
+
+
+def session_params(path, defaults):
+    """(params, None) for a connection's request path, or (None, message) when the query asks
+    for a value that does not exist."""
+    q = parse_qs(urlparse(path).query)
+    params = {k: q.get(k, [defaults[k]])[0] for k in ALLOWED}
+    for k, allowed in ALLOWED.items():
+        if k in q and params[k] not in allowed:
+            return None, f"unknown {k}={params[k]!r}: one of {', '.join(allowed)}"
+    return params, None
+
+
+async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voices, clone_lang=None):
     import websockets
     loop = asyncio.get_running_loop()
     texts = asyncio.Queue()
     li = LiveInterpreter(direction, layout=layout, on_text=lambda ev: loop.call_soon_threadsafe(texts.put_nowait, ev),
-                         clone_audio=clone_audio, clone_text=clone_text, glossary=glossary, voices=voices)
+                         clone_audio=clone_audio, clone_text=clone_text, glossary=glossary, voices=voices,
+                         clone_lang=clone_lang)
     starting = asyncio.create_task(asyncio.to_thread(li.start))  # loads models: off the event loop
     ready = asyncio.Event()
 
@@ -47,38 +79,72 @@ async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voi
             t += 0.1
             await asyncio.sleep(max(0.0, t - loop.time()))
 
+    async def change(direction):
+        """Off the receiving loop: the recognizer takes 1-3 s to change, and audio that arrives
+        meanwhile has to be read and dropped (feed() does that), not queued up for the new one."""
+        try:
+            await asyncio.to_thread(li.switch, direction)
+            reply = {"kind": "direction", "direction": li.direction, "target": li.target}
+        except ValueError as e:   # its recognizer is not installed: the session goes on as it was
+            reply = {"kind": "error", "text": str(e)}
+        try:
+            await ws.send(json.dumps(reply, ensure_ascii=False))
+        except websockets.ConnectionClosed:
+            pass
+
+    changing = None
     out_task = asyncio.create_task(pump_out())
     try:
         async for msg in ws:
             if not ready.is_set():
                 continue
+            if li.error:
+                break
             if isinstance(msg, bytes):
                 li.feed(np.frombuffer(msg, dtype="<i2").astype(np.float32) / 32768.0)
-            elif msg.strip() == "EOS":
+                continue
+            what, arg = control(msg)
+            if what == "eos":
                 break
+            if what == "cancel":
+                li.cancel()
+            elif what == "direction":
+                if changing:
+                    await changing   # one at a time
+                changing = asyncio.create_task(change(arg))
+            else:
+                await ws.send(json.dumps({"kind": "error", "text": t(f"不认识的指令：{arg}", f"unknown command: {arg}")},
+                                         ensure_ascii=False))
         await starting
-        li.close(drain=True)
+        if changing:
+            await changing
+        await asyncio.to_thread(li.close, True)   # draining takes seconds: other sessions go on meanwhile
         while li.backlog() > 0.05:
             await asyncio.sleep(0.1)
         await asyncio.sleep(0.3)
     except websockets.ConnectionClosed:
         await starting
-        li.close(drain=False)
+        await asyncio.to_thread(li.close, False)
     finally:
         out_task.cancel()
 
 
-def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glossary=None, voices=None):
+def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glossary=None, voices=None,
+          clone_lang=None):
     import websockets
 
     async def handler(ws):
-        q = parse_qs(urlparse(ws.request.path).query)
-        await _session(ws, q.get("direction", [direction])[0], q.get("layout", [layout])[0], clone_audio, clone_text,
-                       glossary, q.get("voices", [voices])[0])
+        p, err = session_params(ws.request.path, dict(direction=direction, layout=layout, voices=voices))
+        if err:
+            await ws.send(json.dumps({"kind": "error", "text": err}))
+            await ws.close(1008, err[:120])
+            return
+        await _session(ws, p["direction"], p["layout"], clone_audio, clone_text, glossary, p["voices"], clone_lang)
 
     async def main():
         async with websockets.serve(handler, host, port, max_size=None):
-            print(f">>> ws://{host}:{port}  默认 direction={direction} layout={layout}（?direction=&layout= 可覆盖）", flush=True)
+            print(f">>> ws://{host}:{port}  direction={direction} layout={layout}"
+                  + t("（?direction=&layout= 可覆盖）", " (?direction=&layout= override them)"), flush=True)
             await asyncio.Future()
 
     asyncio.run(main())

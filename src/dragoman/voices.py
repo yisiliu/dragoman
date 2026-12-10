@@ -40,7 +40,7 @@ HOLD_SEC = 1.0
 # from the pool, English ran at 3.05-3.19 words a second against 3.45 for the fixture voice
 # (zh->en speech lag 5.3 s against 4.5). make_voices.py measures each voice as cloned
 # (assets/voices/pace.json); slower ones are time-stretched to these paces as they are spoken.
-TALKING_PACE = {"en": 3.45, "zh": 4.6}   # target tokens (latency.tokens) per second
+TALKING_PACE = {"en": 3.45, "zh": 4.6, "es": 3.45}   # target tokens (latency.tokens) per second; es: English's
 MAX_PACE_TEMPO = 1.2
 
 
@@ -83,6 +83,21 @@ class VoiceCaster:
         self.held = set()     # speakers already waited for
         self.cast = {}    # speaker index -> (gender, pool voice name)
         self.own = {}     # speaker index -> wav of their own voice
+        self._tmp = None  # folder holding those clips; close() removes it
+
+    def _clip_dir(self):
+        if self._tmp is None:
+            import tempfile
+            self._tmp = tempfile.TemporaryDirectory(prefix="dragoman-voice-")
+        return self._tmp.name
+
+    def close(self):
+        """Delete the clips of the speakers' voices. Call it after the TTS has finished: it
+        reads them for every unit."""
+        if self._tmp is not None:
+            self._tmp.cleanup()
+            self._tmp = None
+        self.own = {}
 
     def feed(self, pcm):
         self.recent = np.concatenate([self.recent, pcm])[-int(WINDOW_SEC * self.sr):]
@@ -106,9 +121,8 @@ class VoiceCaster:
                 early = gender_of(voiced(self.recent, self.sr), self.sr)
         if self.mode == "speaker":
             if who.index not in self.own and len(who.audio()) >= OWN_VOICE_SEC * self.sr:
-                import tempfile
                 import soundfile as sf
-                path = os.path.join(tempfile.mkdtemp(prefix="dragoman-voice-"), f"speaker{who.index}.wav")
+                path = os.path.join(self._clip_dir(), f"speaker{who.index}.wav")
                 sf.write(path, who.audio(), self.sr, subtype="PCM_16")
                 self.own[who.index] = path
             if who.index in self.own:

@@ -32,6 +32,19 @@ class PaceTest(unittest.TestCase):
         self.assertEqual(pace_tempo(None, "en"), 1.0)
 
 
+class OwnVoiceClipsTest(unittest.TestCase):
+    def test_close_deletes_the_clips_of_the_speakers_voices(self):
+        import os
+        c = VoiceCaster("zh", "speaker", embed=lambda pcm: [1.0, 0.0])
+        folder = c._clip_dir()
+        open(os.path.join(folder, "speaker0.wav"), "w").close()
+        c.close()
+        self.assertFalse(os.path.exists(folder))
+
+    def test_close_without_any_clip_is_harmless(self):
+        caster().close()
+
+
 class HoldTest(unittest.TestCase):
     def test_a_unit_due_before_the_gender_is_known_waits_for_more_of_the_speaker(self):
         c = caster()

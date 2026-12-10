@@ -1,6 +1,6 @@
 # 实时同传系统技术栈（TECH-STACK）
 
-> 更新：2026-12-10（§2026-12 复测、§语速、§延迟：出声提前、§术语表、§音色、缩写、碎句 为 2026-12-07～09 所测；其余数字为 2026-09/10 所测）· **本文件是"现状"的唯一真相**；`history/dragoman-arch.md` 是决策史（其中关于 MLX 线程约束、`speed=1.25`、EVS 3–10s 的说法已被本文件 §勘误 取代）。
+> 更新：2026-12-11（§2026-12-11 为当天所测：西班牙语、回声消除、打断/切换、以及路线图其余各项；§2026-12 复测、§语速、§延迟：出声提前、§术语表、§音色、缩写、碎句 为 2026-12-07～09 所测；其余数字为 2026-09/10 所测）· **本文件是"现状"的唯一真相**；`history/dragoman-arch.md` 是决策史（其中关于 MLX 线程约束、`speed=1.25`、EVS 3–10s 的说法已被本文件 §勘误 取代）。
 > 代码：`src/dragoman/`（包）+ `bench/`（基准脚本、`fixtures/`）+ `tests/`，2026-12-10 起的目录结构；更早的小节里 `demo-out/`、`bench-data/`、`fixtures/` 都相对 `bench/` · 怎么运行/测试/排障：[`DEVELOPMENT.md`](DEVELOPMENT.md)
 
 ## 硬件 / 环境
@@ -20,17 +20,20 @@
 | VAD | silero-vad (sherpa) | 语句结束：静音 ≥0.9s，或语句 ≥15s 且静音 ≥0.3s。**不可靠**（FLEURS 拼接流 1.5s 间隙只检出 8/10），所以收句不依赖它 |
 | ASR·zh | **X-ASR zh-en**（Zipformer transducer，480ms 分块，带标点/大小写，Apache-2.0；`asr/x-asr-480ms`，来自 GilgameshWind/X-ASR-zh-en）| FLEURS CER 12.4%（流式 Paraformer 14.4%）；把"格林尼治时间约十二时许"听对了（Paraformer："格林离职时间约时二时"）。句号在下一句开口时才出现，逗号后带空格——LA 侧做了清洗 |
 | ASR·en | Nemotron-Speech-Streaming 0.6B，**560ms 分块 fp32 导出**（`asr/nemotron-560ms`；160ms 版 FLEURS 100 语音 LAAL 4.69→3.77s、chrF 36.8→33.3，2026-12-09 试用后退回，见 160ms 复测）| WER 16.7% / 滞后 1.53s。1120ms：15.4% / 1.87s；160ms：18.4% / 1.3s。**int8 导出再掉 ~5 个点 WER，不用** |
+| ASR·es | **Nemotron-3.5 多语流式 0.6B**，560ms 分块，**只有 int8 导出**（`asr/nemotron35-560ms`，OpenMDW-1.1，可选：`dragoman setup --lang es`）；语种用 `stream.set_option("language", "es")` 指定，自带标点 | FLEURS 30 句 WER 7.3%（去掉数字 4.8%）。同一个模型还覆盖 de / fr / ja / ko，尚未登记。见 §2026-12-11 |
 | 识别器端点 | wait-k / LA 模式下关闭 | rule2 在编码器 lookahead 未排空时 reset → 丢字/重放 |
 | 策略 | `src/dragoman/la_policy.py` LocalAgreement-2 | 源文**中间**出现句末标点也立即收句（不只看末尾）；已说的译文作 assistant 预填强制为前缀（永不回改）；一致性按 **MT 模型自己的 token** 对齐（按汉字对齐会切开"困难"→续成"困的"）；扣掉每次假设末尾 1 个 token（`holdback`，2026-12-08 从 2 改为 1）；**源文句末标点或静默 1.5s 即收句**并把该句轮转成上下文 |
 | MT | **Hy-MT2-30B-A3B**（腾讯，Apache-2.0，官方 GGUF Q4_K_M，MoE 3B 激活），llama-server :8090，`src/dragoman/mt_server.py` 按需启动。`hy_v3` 架构需要 llama.cpp ≥ b11064：装在 `models/dragoman/tools/llama-b11064/`（brew 的 b8230 加载不了，未改动 brew）| 每次 ASR 更新调一次 MT，单次耗时决定滞后：30B-A3B 0.1–0.23s（提示词缓存可复用）/ 7B 0.3s / 1.8B 0.09s / Qwen3.5-35B-A3B 0.4–1.0s（混合架构，每次全量重算）。新旧 llama-server 对 assistant 预填的返回不同（新版会回显前缀），客户端两种都兼容。未完成的源文尾部加省略号，模型才不会编结尾；译文里省略号之后的内容丢弃 |
 | 可播报单元 | `SpeechChunker` | 攒到标点且够长（en→zh ≥4 字 / zh→en ≥3 词）或到上限才合成；待播音频 ≤1.0s 时不等标点，攒够 12 字（en→zh）/ 3 词（zh→en）就先说（`speak_eager`）；不在数字中间断（"2." + "8 million"）；单元不以标点开头 |
 | TTS | Qwen3-TTS-12Hz-1.7B-Base（克隆音色，ICL 模式：参考音 + 逐字稿）mlx-audio，独立 spawn 进程 | temp 0.2 / rep 1.8 / **每段都锚定原始参考音（context_chain 关）** / 尾部噪声裁剪；逐块流式入播放队列 |
 | 语速 | `src/dragoman/tempo.py`（TTS 本身没有可用的 speed）| ① 参考音慢于正常语速（英文 150 词/分、中文 4 字/秒，按逐字稿和时长算）时先把参考音提速到该语速，上限 1.5×——ICL 克隆会照搬参考音的语速；② 待播超过 1s 时对新合成的段做保音高时间拉伸（流式 WSOLA），3s 时到 1.3× 封顶。见 §语速 |
+| 语言对 | `src/dragoman/langs.py`：`LANGS`、`PAIRS`、`pair("en-es")` | 方向写成"源-目标"；`en` = `en-zh`、`zh` = `zh-en` 仍可用。每种语言的参数按"听"（`config.BY_SOURCE`）和"说"（`BY_TARGET`）分开登记 |
+| 回声消除（实验）| `src/dragoman/aec.py`，`dragoman live --aec` | 互相关找整体延迟 + 分块频域自适应滤波（MDF）+ 按"误差里还剩多少回声"逐频点调步长 + 前台/后台双滤波器。只在仿真里验证。见 §2026-12-11 |
 | 配置 | `src/dragoman/config.py` `product(direction)` | live / bench / demo 共用。旧策略 `decision=local`（小句切分）/ `mt`（WRITE/WAIT 契约）保留作 A/B，走 :8089 的 Qwen3.5 |
 
 ## 验收（可执行）
 ```bash
-$PY -m unittest discover -s tests                 # 仓库根目录；纯逻辑单测（2026-12-10：284 个）
+$PY -m unittest discover -s tests                 # 仓库根目录；纯逻辑单测（2026-12-11：362 个）
 cd bench                                          # 以下都在 bench/ 下
 # 策略基准（FLEURS zh<->en，ASR trace 录一次，虚拟时钟回放 + 真实 MT 调用，1-3 分钟/次）
 $PY simbench.py prep   --direction en -n 30       # 抽样并拼成连续流（seed 0）
@@ -42,7 +45,7 @@ $PY judge.py bench-data/runs/<run>.json           # LLM 评审分 + 错误类型
 $PY bench.py fixtures/en_declaration.wav --direction en
 $PY bench.py fixtures/zh_talk.wav --direction zh
 ```
-FLEURS 数据在 `bench-data/`（不入 git；`google/fleurs` 的 en_us / cmn_hans_cn test）。
+FLEURS 数据在 `bench-data/`（不入 git；`google/fleurs` 的 en_us / cmn_hans_cn / es_419 test，`$PY fetch_data.py fleurs en zh es` 下载）。
 - **LAAL**（Length-Adaptive Average Lagging，与公开论文/Qwen 同一指标）：译文文本相对"理想同传"的平均滞后，含 MT 计算时间、不含 ASR 计算时间；`policy-only` = MT 耗时记 0（本机 GPU 与桌面应用共用，MT 耗时run 间可差 2 倍，policy-only 不受影响）。
 - **chrF**：自实现字符 n-gram F2，整条流拼接后计算；**只用于内部相对比较**，不能和 Qwen 的 xCOMET 对比。
 - 端到端指标：`L_play` = 出声 − 该单元最后一段源文的时间；`EVS` = 出声 − 该单元第一段源文的时间；积压斜率 ≤0.05 s/s。**EVS 是逐单元的，单元切小它就降**，所以同时报**语音滞后**（`metrics.speech_lag`）：整条流里每个目标 token 被听到的时刻，相对"把同样的 token 均匀铺在源音频上"的理想同传的平均滞后，只有词真的更早被听到才会降。
@@ -312,6 +315,63 @@ zh→en 没动（3 → 4.43s；4 → 4.70s；5 → 4.96s）。
 - 双人测试（同上那段，各 1 次）：pool EVS 中位 3.43s / p90 4.78s，speaker 3.24s / 4.57s，都 PASS；7 次换人音色全对。此前同一段 p90 5.05–5.28s，单次运行之间的波动有这么大，不能归因于本轮改动。
 - 测了不采用：换音色时预热参考音（首次使用只慢 ≤0.15s）；TTS `streaming_interval` 0.5 → 0.3 / 0.2（首音 0.39 → 0.41 / 0.43s，没有收益）；用 instruct 让预设读快、或压缩参考音里的停顿（各音色效果不一致：vivian 3.11 → 3.12，ryan 3.19 → 3.58 词/秒）。
 
+### 2026-12-11：路线图全量落地（西班牙语、回声消除、打断/切换、界面双语等）
+
+机器状态：M3 Max 插电，桌面在用；当天系统里另有 12 个早先会话遗留的 spawn 子进程（共占约 5.4 GB 内存，CPU 为 0）。除注明外都是单次运行。
+
+**语言对重构（不改行为）**。方向从"一个源语言字符串"改成 `(源, 目标)`（`langs.py`）。验证：`simbench.py run --mt-cache`（FLEURS 30 句）重构前后两个方向的输出行逐字相同（en LAAL 2.66s / policy-only 2.47 / chrF 32.1 / 语音 LAAL 6.04s；zh 2.30 / 2.10 / 63.1 / 4.24），没有新的翻译调用。
+
+**西班牙语**（第一个新增语种；照 DEVELOPMENT §6b 的清单加的）。识别用 Nemotron-3.5 多语流式（只有 int8 导出），翻译还是 Hy-MT2，音色是同一批预设音色念西语再克隆。FLEURS 各 30 句平行句（seed 0），策略基准：
+
+| 方向 | LAAL（policy-only）| chrF | 金标准转写整句译的 chrF（上限）| ASR 错误率（去掉数字）| 语音 LAAL | EVS 中位 / p90（虚拟 TTS）|
+|---|---|---|---|---|---|---|
+| es→en | 2.39s（2.22）| 66.7 | 70.4 | WER 7.3%（4.8%）| 4.27s | 2.27 / 3.41s |
+| en→es | 2.07s（1.84）| 61.5 | 66.1 | WER 13.8%（10.0%）| 4.31s | 2.70 / 4.29s |
+| zh→es | 2.44s（2.16）| 58.8 | 61.6 | CER 16.3%（13.5%）| 5.27s | 2.83 / 4.85s |
+| es→zh | 3.15s（2.96）| 28.0 | 32.8 | WER 6.7%（4.4%）| 6.34s | 3.77 / 5.21s |
+| 对照 en→zh | 2.65s（2.46）| 31.9 | — | WER 16.7%（11.6%）| 6.06s | 3.61 / 5.76s |
+| 对照 zh→en | 2.29s（2.10）| 63.1 | — | CER 12.4%（8.4%）| 4.24s | 2.41 / 3.42s |
+
+- 各方向的 30 句不是同一批句子（平行句的交集不同），行与行之间不能直接比 chrF；chrF 也不能跨目标语言比。
+- 评审分：（Qwen3.5 评审，30 句，各 1 次，±2）es→en 85.3、en→es 75.5、zh→es 75.3、es→zh 82.2；金标准输入的上限 es→en 98.7、en→es 98.2（zh↔es 的上限没评）。同一时段 en→zh 是 69.0（这轮改动之前的同一条流 70.2，30 句里 27 句译文逐字相同，差别在噪声内）。和中英一样，差距在识别而不在翻译。
+- 端到端（`bench.py`，真实 TTS，各 1 次）：en→es（英文 fixture，75s）EVS 中位 2.68s / p90 3.64s，语音滞后 4.83s，积压最大 0.8s、斜率 +0.000，两道门 PASS；es→en（FLEURS 西语前 90s）EVS 2.21 / 2.89s，语音滞后 5.20s，积压最大 1.7s、斜率 +0.004，两道门 PASS。同一轮里原有两个方向：en→zh EVS 4.66 / 6.27s（EVS 门 FAIL，12-10 是 4.16 / 6.26s；积压门 PASS，斜率 −0.002），zh→en 2.65 / 3.92s（两道门 PASS，斜率 +0.012）。
+- 西语的虚拟 TTS 标定来自上面那次 en→es 的 39 个单元：音频时长 = 0.12 + 0.35 × 词数，首音 0.59s（英文是 0.21 + 0.29、0.44s）。
+- 预设音色念西语时会偶尔产出一整段噪声（ryan 第一次是 37.8s 的噪声，克隆它的进程永远不结束）。`make_fixtures.py` / `make_voices.py` 现在用识别模型回听每条生成音，不对就重来（ryan 重试 3 次，vivian 1 次）。四条西语参考音的语速 2.85–3.41 词/秒。
+- 没验证：术语表热词在多语识别模型上是否生效；讲者性别阈值（在中英上定的）；有没有人能听。单元大小照抄英文，en→es 平均每单元 4.8 词，可能显碎。
+
+**顺手修掉的一个策略缺陷**：静默规则先把一句收掉，识别器迟到的句号随后到达，被当成新一句的开头送去翻译（译文以 ". The Great…" 这样的标点开头）。`LocalAgreement.update` 现在跳过句首的标点。en→es 以标点开头的假设 5 → 0 句；en→zh chrF 32.1 → 31.9、LAAL 2.66 → 2.65（30 句里 3 句的译文变了，在噪声内）；zh→en、es→en 不变。
+
+**回声消除（`aec.py`，`dragoman live --aec`，实验性）**。仿真（`aecbench.py`）：讲者是 FLEURS 英文 30 句（359s），"扬声器回声"是一条中文流过一个 80ms 的合成房间、晚 180ms 回到麦克风；看实时识别模型的 WER（讲者单独时 16.7%）：
+
+| 回声相对讲者 | 麦克风直接识别 | 消除后 | 整条流去掉的回声能量 |
+|---|---|---|---|
+| +10 dB | 73.8% | 22.5% | 12.3 dB |
+| 0 dB | 65.0% | 20.8% | 13.0 dB |
+| −10 dB | 55.4% | 17.9% | 11.5 dB |
+
+- 收敛后（约 10 秒）是 19–30 dB；整条流的数字被开头没收敛的那段拉低。
+- 走过的弯路都记在 `aec.py` 的文件头：固定步长在双讲下完全不收敛；只用平滑后的远端功率做归一化，停顿后一起音就发散；"输出不比麦克风安静就重搜延迟"在讲者说话时永远成立，会锁到假峰上；前台滤波器接管条件太松时，同一段音频换一个回声电平结果从 19 dB 掉到 3 dB。
+- **没在真实扬声器和麦克风上验证**：仿真里没有扬声器的非线性失真，也没有播放和采集两个设备的时钟漂移。结论只能是"线性回声在仿真里能消掉"，戴耳机仍是唯一验证过的用法。
+- 实时路径里的接线（`api.py`：`read()` 把要播的声音降到 16k 交给消除器，`feed()` 先过消除器）：假时钟回环冒烟（英文 fixture 60s，系统自己播出的中文译音晚 120ms、以和讲者相同的响度回到麦克风，各 1 次）：不开 `--aec` 时识别器整段漏词（"Recent artificial intelligence technology" 只剩 "Recent"，"Already have initiated…"、"Mathematicians have a choice…" 整句没了）；开了以后 5 句基本完整，消除器找到的延迟 1945 个采样（设定值 1920）。
+
+**打断 / 取消、不重启切换方向**。`LiveInterpreter.cancel()`：清空待播、让 TTS 丢掉已经交给它的单元（跨进程共享一个序号）、策略跳过当前这句已经听到的部分。`switch("zh-en")`：把已听到的说完，换识别进程，TTS 和翻译 server 不动。`dragoman live` 里回车 = 取消、输入方向 = 切换；`dragoman serve` 收 `CANCEL` / `DIRECTION xx-yy`。验证：单测；假时钟会话：英文 fixture 喂 14 秒、第 8 秒取消（丢掉 1.14 秒待播，其后 1 秒内无声，再出来的译文从取消之后听到的内容接起），然后 `switch("zh-en")`（0.6 秒返回），接着喂中文 fixture，出英文译音，无报错。没有人对着麦克风试过。
+
+**其余**
+- 界面双语：命令行（`i18n.t(中文, 英文)`，跟随系统语言，`DRAGOMAN_LANG` 指定）、听众网页、扩展（`_locales/`）。单测保证英文帮助里没有残留中文。网页和扩展是读代码核对的，没在浏览器里点过。
+- `dragoman broadcast --key`：听众页和 `/listen` 要带口令；推音频只接受本机连接。真实套接字验证：不带口令或口令错，页面 403、`/listen` 被 1008 关闭；带对口令 200 / 收到 hello；从本机的局域网地址来推音频被拒（1008），从 127.0.0.1 来的被接受。顺带发现并修掉：`kill`（SIGTERM）结束 `dragoman` 时识别和 TTS 子进程会留下（4.3 GB 常驻内存），现在会一起退出。
+- 模型目录：新装默认 `~/Library/Application Support/Dragoman/models`，已有的 `~/Workspace/models/dragoman` 继续用。
+- 实时路径的缺陷（ROADMAP 旧 §6 全部）：识别进程死掉会报错而不是卡住（故意给一个不存在的模型目录，`feed()` 1 秒内抛异常；之前永远挂着）；`profile=` 可以只给要改的键；`serve` 校验查询参数；关闭会话不再阻塞事件循环；`speaker` 模式的临时音频会删；翻译 server 认模型（8090 上是别的模型时报错而不是默默用它）、可用 `dragoman stop` 停、端口可用环境变量改。
+- 只给基准用的模块（`pipeline.py`、`metrics.py`、`latency.py`、`playback.py`）和没采用的实验（`t3po_policy.py`、旧的 `live.py` → `legacy_live.py`）移到 `bench/`，不再随包安装。回放四个方向的输出行与移动前相同。
+- `bench/fetch_data.py`：下载 FLEURS 和 ACL 60/60。`.github/`：CI（单测 + 扩展测试，macOS arm64；还没在 GitHub 上跑过）、issue 模板。
+- 许可证核对：CAM++ 声纹模型 Apache-2.0（ModelScope 模型卡、3D-Speaker 仓库）；X-ASR Apache-2.0（HF 模型卡写的是"This model"，仓库里没有单独的 LICENSE 文件）。（由调研子代理读的原始页面，我没有逐页复核。）
+
+**测了不采用 / 查清了的**
+- **"句尾数字被丢"不是丢**（en_acl："an F1 score of eighty six" → "该模型取得了F1分数为"）。讲者在数字前停顿了一两秒，识别器按停顿把这句收了；"八十六"随后说出来，被逐句评分算到下一句头上（下一句的译文以"八十六，不过…"开头）。另一例（"…in the test set are OOV" → "事实上，92%的测试集中的"）同理，剩下的"词汇都是未登录词。"在下一行。是逐句归属的口径问题，不是系统丢内容。
+- **整篇级评审**：`judge.py --window N` 把相邻 N 句的源文和译文拼成一段再评，按源文长度加权。实测（5 句一段，各 1 次，每条流只有 6 段）：en→zh 50.7（逐句 69.0）、es→en 65.0（逐句 85.3）。整段评分明显更严——一段里有一处错整段扣分——所以两种分数不能互相比较，只能窗口对窗口。6 段的样本量下不了结论，这里只说明它能跑、量纲不同。
+- **ASR 错误率的数字口径**：`simbench` 现在同时报"去掉数字后"的错误率（参考写 "11:35"、识别说 "eleven thirty five" 时两边的数字都不计）。en 16.7% → 11.6%，zh 12.4% → 8.4%，es 7.3% → 4.8%：约三成的"识别错误"是数字写法不同。没有做真正的数字归一（"eleven thirty five" 是 1135 不是 46，要专门的规则）；数字对不对由 `numbench.py` 管。
+- **en→zh 按从句引导词提前切**（"但是 / 因为 / 通过…"共 26 个双字词前断开，不等攒够 12 字）：FLEURS 100 句里只触发 3–5 次，语音 LAAL 5.73 → 5.70s，EVS 中位 3.88 → 3.66s（逐单元指标，单元切小它就降）。没有收益，代码没留。要让 en→zh 早开口又不在词中间断，需要的是"每个分句里都有"的边界，也就是知道词在哪结束。
+- **TTS 显式给语言名**：`tts_bench.py` 6 句 × 6 种配置，自动检测对显式语言名，同一时段各 1 次：产品用的 `icl_fixed` 音色一致性 zh 0.840 → 0.844、en 0.834 → 0.826，`xvector` zh 0.847 → 0.848、en 0.829 → 0.827，回听错误率 zh 0–0.4% 不变、en 6.5–7.2% 不变。没有差别，中英保持自动检测；西语必须给语言名（否则按英语念）。
+
 ## 勘误（取代 arch 和早期实验笔记中的说法）
 1. **"MLX generate 在 spawn 子进程卡死"不成立**：父进程不 import mlx 时子进程完全正常（首块 0.24s）。当初卡死是父进程已初始化 MLX。现由 `tests/test_no_mlx_in_parent.py` 锁死这个前提。
 2. **`speed=1.25` 从未生效**：mlx-audio 0.5.0 的 Qwen3-TTS 不实现 speed（源码注释 "not directly supported yet"，实测 1.0/1.25/1.5 时长相同）。已从配置和 CLI 移除。要调速需自己做 PCM 时间拉伸。
@@ -322,8 +382,8 @@ zh→en 没动（3 → 4.43s；4 → 4.70s；5 → 4.96s）。
 
 ## 未决 / 下一步
 - **质量的下一个杠杆仍是 ASR，尤其专名**。术语表已做（§术语表），覆盖得到会前能列出来的词；列不出来的生僻专名还是会听错。
-- 连续讲话（不停顿）的逐句评测不成立（§术语表 zh_realsi）：要么做整篇级评审，要么把译文按参考重新切分后再逐句评。未做。
-- 抽查 en_acl 输出时看到句尾数字被丢（"an F1 score of eighty six" → "该模型取得了F1分数为"），与术语表无关（无术语表时同样），未查原因。
+- 连续讲话（不停顿）的逐句评测不成立（§术语表 zh_realsi）：整篇级评审已做成 `judge.py --window N`（§2026-12-11）；把译文按参考重新切分后再逐句评，未做。
+- en_acl 的"句尾数字被丢"已查清（2026-12-11）：没有丢，讲者在数字前停顿，数字落在下一行的开头，是逐句归属造成的假象。
 - 看过不采用（2026-10-14）：Embedding Gemma Transcribe（eg2.haku.sh，EmbeddingGemma 2 音频编码器 + 训练的 reader 在 22.9 万英文词里做最近邻，Mac 神经引擎 288× 实时，WER ≈5%，Apache 2.0）。只有英文、只做文件转写/听写不出流式前缀、词表外的专名会被吸到相近常用词——正撞在我们的短板上。唯一的启示是 ASR 可以跑在空闲的神经引擎上避开 GPU 争抢；将来有流式中英 CoreML/ANE 模型再测。
 - en ASR 候选：Parakeet-unified 流式导出在 sherpa-onnx 1.13.6 上挂起；2.0.3 上能跑，WER 15.4% 但 RTF 1.7（§2026-12 复测），仍不可用；nemotron-3.5 多语版官方建议英文仍用现在这个英文专用版。
 - 语速修复（§语速）：默认合成音色的试听用户已认可；相邻段拉伸倍数不同时是否忽快忽慢、以及真人参考音提速后的音色，要在实时会话里验。

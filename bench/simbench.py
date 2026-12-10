@@ -27,13 +27,45 @@ import time
 import numpy as np
 import soundfile as sf
 
-from dragoman.config import ASR_TUNING, BY_DIRECTION, PRODUCT
-from dragoman.latency import chrf, laal, tokens
+from dragoman.config import ASR_TUNING, MT_URL, PRODUCT, by_direction
+from dragoman.langs import choices, pair, spaced, tag
+from latency import chrf, laal, tokens
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench-data")
-FLEURS = {"en": "en_us", "zh": "cmn_hans_cn"}
+FLEURS = {"en": "en_us", "zh": "cmn_hans_cn", "es": "es_419"}
 GAP = 1.5
 _NORM = re.compile(r"[^\w\s]|_")
+_NUMBER_WORDS = {
+    "en": set("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+              "sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety "
+              "hundred thousand million billion".split()),
+    "es": set("cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince "
+              "dieciséis diecisiete dieciocho diecinueve veinte treinta cuarenta cincuenta sesenta setenta "
+              "ochenta noventa cien ciento mil millón millones".split()),
+}
+# as numbench.figures: a run of numerals, or one numeral before a measure word. 一起 stays; 万一 ("in case")
+# still goes, on both sides alike
+_ZH_NUMERALS = re.compile(r"\d+|[零〇一二两三四五六七八九十百千万亿点]{2,}|[一二两三四五六七八九十](?=[公点分年月日个岁%亿万名人次位米])")
+
+
+def without_numbers(text, lang):
+    """`text` (already lower-case, no punctuation) with its numbers taken out, written as digits or
+    as words. The reference writes "11:35", the recognizer may say "eleven thirty five": both are
+    right and a word error rate counts three errors. Turning one form into the other reliably is a
+    project of its own ("eleven thirty five" is 1135, not 46), so the rate is also reported with
+    the numbers left out of both sides; whether the numbers are right is numbench's question."""
+    if not spaced(lang):
+        return _ZH_NUMERALS.sub("", text)
+    words = _NUMBER_WORDS.get(lang, set())
+    return " ".join(w for w in text.split() if w not in words and not any(c.isdigit() for c in w))
+
+
+def asr_error(src, asr, lang):
+    """-> (error rate, error rate with numbers left out): words, or characters for an unspaced language."""
+    import jiwer
+    src, asr = (_NORM.sub("", s).lower() for s in (src, asr))
+    rate = jiwer.wer if spaced(lang) else lambda a, b: jiwer.cer(a.replace(" ", ""), b.replace(" ", ""))
+    return rate(src, asr), rate(without_numbers(src, lang), without_numbers(asr, lang))
 
 
 def _rows(lang):
@@ -42,10 +74,10 @@ def _rows(lang):
 
 
 def prep(direction, n, seed, coherent=False):
-    tgt = "zh" if direction == "en" else "en"
+    src, tgt = pair(direction)
     ref = {r[0]: r[2] for r in _rows(tgt)}
     first = {}
-    for r in _rows(direction):
+    for r in _rows(src):
         if r[0] in ref:
             first.setdefault(r[0], r)  # one recording per sentence
     ids = sorted(first, key=int)
@@ -57,7 +89,7 @@ def prep(direction, n, seed, coherent=False):
     chosen = [first[i] for i in ids[:n]]
     names = {r[1] for r in chosen}
     audio = {}
-    with tarfile.open(f"{DATA}/fleurs/data/{FLEURS[direction]}/audio/test.tar.gz") as tar:
+    with tarfile.open(f"{DATA}/fleurs/data/{FLEURS[src]}/audio/test.tar.gz") as tar:
         for m in tar:
             if os.path.basename(m.name) in names:
                 x, sr = sf.read(tar.extractfile(m), dtype="float32")
@@ -70,7 +102,7 @@ def prep(direction, n, seed, coherent=False):
         manifest.append(dict(id=r[0], start=t, dur=len(x) / 16000, src=r[3], src_raw=r[2], ref=ref[r[0]]))
         stream += [x, gap]
         t += (len(x) + len(gap)) / 16000
-    out = f"{DATA}/{direction}_{n}_{seed}" + ("c" if coherent else "")
+    out = f"{DATA}/{tag(direction)}_{n}_{seed}" + ("c" if coherent else "")
     sf.write(out + ".wav", np.concatenate(stream), 16000, subtype="PCM_16")
     json.dump(manifest, open(out + ".json", "w"), ensure_ascii=False, indent=1)
     print(f"{out}.wav: {len(manifest)} utterances, {t / 60:.1f} min "
@@ -83,7 +115,7 @@ def record(direction, stem, asr_dir, out_stem, rule3=15.0, glossary=None):
     chunks = (x[i:i + 1600] for i in range(0, len(x), 1600))
     t0 = time.perf_counter()
     with open(f"{DATA}/{out_stem}.trace.jsonl", "w") as f:
-        for ev in asr_events(chunks, direction, rule3=rule3, model_dir=asr_dir, glossary=glossary):
+        for ev in asr_events(chunks, pair(direction).source, rule3=rule3, model_dir=asr_dir, glossary=glossary):
             f.write(json.dumps(ev, ensure_ascii=False) + "\n")
     print(f"trace recorded in {time.perf_counter() - t0:.0f}s for {len(x) / 16000:.0f}s of audio")
 
@@ -115,7 +147,7 @@ class CachedMt:
         if self.mt.keep_acronyms:  # they change the prompt: without them in the key a stale answer is replayed
             from dragoman.glossary import acronyms
             terms += acronyms(source)
-        return self._get(["prefix", direction, H[-240:] if self.mt.context else "", source, committed, final, kw, terms],
+        return self._get(["prefix", tag(direction), H[-240:] if self.mt.context else "", source, committed, final, kw, terms],
                          lambda: self.mt.translate_prefix(direction, H, Y, source, committed, final, **kw))
 
     def pieces(self, text):
@@ -131,13 +163,13 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
     from dragoman.controller import Interpreter
     from dragoman.la_policy import LocalAgreement
     from dragoman.stable_prefix import StablePrefix
-    cfg = dict(BY_DIRECTION[direction])
+    cfg = by_direction(direction)
     for key, per_dir in ASR_TUNING.items():
         if key in (asr_name or ""):
-            cfg.update(per_dir[direction])
+            cfg.update(per_dir[pair(direction).source])
     cfg.update(params)
     out, units, busy_until = [], [], 0.0
-    tgt = "zh" if direction == "en" else "en"
+    tgt = pair(direction).target
     calls, waits = [], []  # MT seconds per handled event; seconds an event queued behind the controller
 
     def handle(src, fn, tick=False):
@@ -164,7 +196,7 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
                                                 ev[1], ev[1]))
     elif policy == "la":
         from dragoman.la_policy import LaSession
-        from dragoman.playback import VirtualTts
+        from playback import VirtualTts
         if "max_tokens" in cfg:
             import functools
             mt.translate_prefix = functools.partial(mt.translate_prefix, max_tokens=cfg["max_tokens"])
@@ -213,8 +245,8 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
                 step(ev[1], lambda: sess.on_final(ev[2], ev[1]))
         ticks(prev, prev + 3.0)
     elif policy == "t3po":
-        from dragoman.t3po_policy import T3po
-        la = T3po(mt, direction, force_units=cfg.get("force_units", 20))
+        from t3po_policy import T3po
+        la = T3po(mt, pair(direction).source, force_units=cfg.get("force_units", 20))
         idle_sec, last_partial = cfg["idle_sec"], None
         for i, ev in enumerate(trace):
             if ev[0] == "done":
@@ -234,9 +266,10 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
                 handle(ev[1], lambda: la.update(ev[2], ev[1], final=True))
     else:
         from dragoman.asr_worker import BACKENDS, STABLE_SEC
-        sp = StablePrefix(direction, cfg["min_chars"],
-                          cfg.get("stable_sec", STABLE_SEC[BACKENDS[direction][0]]))
-        it = Interpreter(mt, direction, write_min=cfg["write_min"], max_s=cfg["max_s"], decision="local")
+        source = pair(direction).source
+        sp = StablePrefix(source, cfg["min_chars"],
+                          cfg.get("stable_sec", STABLE_SEC[BACKENDS[source][0]]))
+        it = Interpreter(mt, source, write_min=cfg["write_min"], max_s=cfg["max_s"], decision="local")
 
         def commit(c, boundary):
             it.add_commit(c.text, c.src_start, c.src_end)
@@ -260,12 +293,12 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
 
 def score(direction, manifest, trace, emitted, units=()):
     import jiwer
-    tgt = "zh" if direction == "en" else "en"
+    tgt = pair(direction).target
     rows = []
     for k, u in enumerate(manifest):
         end = manifest[k + 1]["start"] if k + 1 < len(manifest) else float("inf")
         mine = [e for e in emitted if u["start"] <= e[1] < end]
-        hyp = (" " if tgt == "en" else "").join(e[2] for e in mine)
+        hyp = (" " if spaced(tgt) else "").join(e[2] for e in mine)
         delays = [e[0] - u["start"] for e in mine for _ in tokens(e[2], tgt)]
         ideal = [e[1] - u["start"] for e in mine for _ in tokens(e[2], tgt)]  # as if MT took no time
         heard = [x["play"] + (j + 0.5) / x["n"] * x["dur"] - u["start"]
@@ -276,17 +309,14 @@ def score(direction, manifest, trace, emitted, units=()):
                          chrf=chrf(hyp, u["ref"]), hyp=hyp, ref=u["ref"],
                          first=min(delays) if delays else None, dur=u["dur"]))
     # ASR error over the whole stream: utterance boundaries in the trace need not match the files'
-    asr, src = (_NORM.sub("", s).lower() for s in
-                (" ".join(ev[2] for ev in trace if ev[0] == "final"), " ".join(u["src"] for u in manifest)))
-    if direction == "zh":
-        asr, src = asr.replace(" ", ""), src.replace(" ", "")
-    return rows, (jiwer.cer(src, asr) if direction == "zh" else jiwer.wer(src, asr))
+    return rows, asr_error(" ".join(u["src"] for u in manifest), " ".join(ev[2] for ev in trace if ev[0] == "final"),
+                           pair(direction).source)
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd", choices=["prep", "record", "run"])
-    ap.add_argument("--direction", choices=["zh", "en"], required=True)
+    ap.add_argument("--direction", choices=choices(), required=True, help="source-target; en = en-zh, zh = zh-en")
     ap.add_argument("-n", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--coherent", action="store_true", help="a run of neighbouring FLEURS ids instead of a random sample (not running text)")
@@ -296,7 +326,7 @@ def main():
     ap.add_argument("--rule3", type=float, default=15.0, help="record: end an utterance at the first short pause after this many seconds")
     ap.add_argument("--asr", default=None, help="ASR model dir name under <models dir>/asr "
                                                 "(record: use it; run: replay the trace recorded with it)")
-    ap.add_argument("--mt-url", default="http://127.0.0.1:8090")
+    ap.add_argument("--mt-url", default=MT_URL)
     ap.add_argument("--mt-style", choices=["qwen", "hymt"], default="hymt")
     ap.add_argument("--tag", default="", help="label for this run's result file")
     ap.add_argument("--mt-cache", action="store_true", help="reuse recorded MT answers and their timings (CachedMt)")
@@ -305,7 +335,7 @@ def main():
     ap.add_argument("--stem", default=None, help="a prepared stream other than FLEURS (termbench.py): bench-data/<stem>.wav/.json")
     ap.add_argument("--show", type=int, default=0, help="print this many hypotheses")
     args = ap.parse_args()
-    stem = args.stem or f"{args.direction}_{args.n}_{args.seed}" + ("c" if args.coherent else "")
+    stem = args.stem or f"{tag(args.direction)}_{args.n}_{args.seed}" + ("c" if args.coherent else "")
     if args.cmd == "prep":
         return prep(args.direction, args.n, args.seed, args.coherent)
     tstem = stem + (f".{args.asr}" if args.asr else "")
@@ -323,7 +353,7 @@ def main():
     mt = MtClient(args.mt_url + "/v1/chat/completions", style=args.mt_style, context=args.context,
                   glossary=load(args.glossary) if args.glossary else ())
     if args.policy == "t3po":  # the model is policy and translator at once; --set tau=0.94 picks the operating point
-        from dragoman.t3po_policy import T3poClient
+        from t3po_policy import T3poClient
         mt = T3poClient(args.mt_url + "/v1/chat/completions", tau=float(params.get("tau", 0.0)))
     if args.mt_cache and args.policy == "la":
         mt = CachedMt(mt, f"{args.mt_style}:{args.mt_url.rsplit(':', 1)[-1]}")
@@ -337,18 +367,18 @@ def main():
         mt.save()
     rows, asr_err = score(args.direction, manifest, trace, emitted, units if args.policy != "oracle" else ())
     scored = [r for r in rows if r["laal"] is not None]
-    tag = f"{args.policy} {args.tag} {params or ''}".strip()
-    print(f"[{tstem}] {tag}: LAAL {statistics.mean(r['laal'] for r in scored):.2f}s "
+    label = f"{args.policy} {args.tag} {params or ''}".strip()
+    print(f"[{tstem}] {label}: LAAL {statistics.mean(r['laal'] for r in scored):.2f}s "
           f"(median {statistics.median(r['laal'] for r in scored):.2f}, "
           f"policy-only {statistics.mean(r['laal_nca'] for r in scored):.2f})  "
           f"chrF {chrf(''.join(r['hyp'] for r in rows), ''.join(r['ref'] for r in rows)):.1f} "
           f"(per-utt {statistics.mean(r['chrf'] for r in rows):.1f})  "
-          f"ASR {'CER' if args.direction == 'zh' else 'WER'} {100 * asr_err:.1f}%  "
+          f"ASR {'WER' if spaced(pair(args.direction).source) else 'CER'} {100 * asr_err[0]:.1f}% ({100 * asr_err[1]:.1f}% without numbers)  "
           f"first-word {statistics.mean(r['first'] for r in scored):.2f}s  "
           f"empty {len(rows) - len(scored)}/{len(rows)}  [{time.perf_counter() - t0:.0f}s]")
     if args.policy == "la" and units:
         evs = sorted(x["play"] - x["src_start"] for x in units)
-        small = BY_DIRECTION[args.direction]["speak_units"][0]
+        small = by_direction(args.direction)["speak_units"][0]
         heard = [r["slaal"] for r in rows if r["slaal"] is not None]
         print(f"  speech: LAAL {statistics.mean(heard):.2f}s (median {statistics.median(heard):.2f})  "
               f"EVS median {statistics.median(evs):.2f}s p90 {evs[int(0.9 * len(evs))]:.2f}s  "

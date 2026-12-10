@@ -1,0 +1,69 @@
+{
+  "extName": {
+    "message": "Dragoman interpreter"
+  },
+  "extDescription": {
+    "message": "Sends this tab's speech to dragoman serve on this machine, plays the interpretation in the page and shows subtitles."
+  },
+  "actionTitle": {
+    "message": "Interpret this tab"
+  },
+  "direction": {
+    "message": "Direction"
+  },
+  "original": {
+    "message": "Original sound"
+  },
+  "modeDuck": {
+    "message": "Lowered (15%)"
+  },
+  "modeSplit": {
+    "message": "Original left / interpretation right"
+  },
+  "modeMute": {
+    "message": "Muted"
+  },
+  "voices": {
+    "message": "Interpreter's voice"
+  },
+  "voicesPool": {
+    "message": "A preset voice of the speaker's gender"
+  },
+  "voicesSpeaker": {
+    "message": "The speaker's own voice (cloned)"
+  },
+  "voicesFixed": {
+    "message": "One fixed voice"
+  },
+  "server": {
+    "message": "Server address"
+  },
+  "start": {
+    "message": "Interpret this tab"
+  },
+  "stop": {
+    "message": "Stop"
+  },
+  "connecting": {
+    "message": "Loading the models (3-12 s)…"
+  },
+  "running": {
+    "message": "Interpreting"
+  },
+  "cannotCapture": {
+    "message": "This page's sound cannot be captured: $ARG$",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  },
+  "cannotConnect": {
+    "message": "Cannot reach $ARG$: run dragoman serve in a terminal first",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  }
+}

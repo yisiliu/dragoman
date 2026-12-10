@@ -1,15 +1,23 @@
 // @ts-check
 const $ = (id) => /** @type {any} */ (document.getElementById(id));
-const DEFAULTS = { direction: "en", mode: "duck", voices: "pool", url: "ws://127.0.0.1:8765" };
-const LABEL = { idle: "", connecting: "正在加载模型（3–12 秒）…", running: "同传中", error: "" };
+const DEFAULTS = { direction: "en-zh", mode: "duck", voices: "pool", url: "ws://127.0.0.1:8765" };
+const msg = chrome.i18n.getMessage;   // _locales/: Chinese for a Chinese browser, English otherwise
+const LABEL = { idle: "", connecting: msg("connecting"), running: msg("running"), error: "" };
+for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = msg(/** @type {HTMLElement} */ (el).dataset.i18n);
+const UNREACHABLE = "cannot-connect ";   // offscreen.js has no chrome.i18n: it reports a code, said here
+
+/** @param {string} error */
+function said(error) {
+  return error.startsWith(UNREACHABLE) ? msg("cannotConnect", error.slice(UNREACHABLE.length)) : error;
+}
 
 let state = { status: "idle", error: "", tabId: null };
 
 function render() {
   const busy = state.status === "connecting" || state.status === "running";
-  $("toggle").textContent = busy ? "停止" : "同传这个标签页";
+  $("toggle").textContent = busy ? msg("stop") : msg("start");
   $("direction").disabled = $("voices").disabled = $("url").disabled = busy;   // fixed per connection
-  $("status").textContent = state.error || LABEL[state.status];
+  $("status").textContent = said(state.error || "") || LABEL[state.status];
   $("status").className = state.error ? "error" : "";
 }
 
@@ -30,7 +38,7 @@ $("toggle").onclick = async () => {
     const streamId = await chrome.tabCapture.getMediaStreamId({ targetTabId: tab.id });
     chrome.runtime.sendMessage({ target: "background", type: "start", tabId: tab.id, streamId, ...(await settings()) });
   } catch (err) {
-    state = { ...state, status: "error", error: `这个页面抓不了声音：${err}` };
+    state = { ...state, status: "error", error: msg("cannotCapture", String(err)) };
     render();
   }
 };
@@ -48,7 +56,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 const saved = { ...DEFAULTS, ...(await chrome.storage.local.get("settings")).settings };
-$("direction").value = saved.direction;
+$("direction").value = { en: "en-zh", zh: "zh-en" }[saved.direction] ?? saved.direction;   // settings saved before pairs existed
 $("mode").value = saved.mode;
 $("voices").value = saved.voices;
 $("url").value = saved.url;

@@ -1,42 +1,44 @@
-#!/usr/bin/env python
-"""Live同传 CLI: microphone -> LiveInterpreter -> speaker.
-
-  dragoman live --direction en                       # you speak English, hear Chinese
-  dragoman live --direction zh --layout dual         # interpretation on both ears
-  dragoman live --direction en --clone-audio ref.wav --clone-text "ref transcript"
-  dragoman live --direction en --source-wav talk.wav # test mode: a file instead of the mic
-"""
-import argparse
+"""`dragoman live`: microphone -> LiveInterpreter -> loudspeaker. The arguments are parsed by
+dragoman/cli.py."""
+import sys
 import threading
 import time
 
-import numpy as np
-
 from dragoman.api import SR_IN, SR_OUT, LiveInterpreter
+from dragoman.i18n import t
+from dragoman.langs import choices
 
 
-def main():
-    ap = argparse.ArgumentParser(description="实时同传（本地 Mac）")
-    ap.add_argument("--direction", choices=["zh", "en"], default="en", help="源语言（en=英→中）")
-    ap.add_argument("--layout", choices=["stereo", "dual", "mono"], default="dual",
-                    help="stereo = 左原声/右译文；dual = 双声道译文；mono = 单声道译文")
-    ap.add_argument("--clone-audio", default=None, help="克隆音色参考音频")
-    ap.add_argument("--clone-text", default=None, help="参考音频的逐字稿（同语种时用它做 ICL 克隆；不给则只用说话人向量）")
-    ap.add_argument("--glossary", default=None, help="术语表：每行 源语言术语<TAB>译法")
-    ap.add_argument("--voices", choices=["pool", "speaker", "fixed"], default=None)
-    ap.add_argument("--source-wav", default=None, help="测试模式：用文件代替麦克风")
-    ap.add_argument("--quiet", action="store_true")
-    args = ap.parse_args()
+def _keys(li):
+    """Lines typed while interpreting: empty = cancel, a direction = switch to it."""
+    for line in sys.stdin:
+        word = line.strip()
+        if not word:
+            dropped = li.cancel()
+            print(t(f">>> 丢掉了 {dropped:.1f} 秒译音", f">>> dropped {dropped:.1f} s of interpretation"), flush=True)
+        elif word in choices():
+            print(t(f">>> 切换到 {word}……", f">>> switching to {word}..."), flush=True)
+            try:
+                li.switch(word)
+            except ValueError as e:   # its recognizer is not installed
+                print(f">>> {e}", flush=True)
+                continue
+            print(t(f">>> 现在是 {li.direction} → {li.target}", f">>> now {li.direction} → {li.target}"), flush=True)
+        else:
+            print(t(f">>> 不认识：{word}（可用：{' '.join(choices())}）", f">>> unknown: {word} (known: {' '.join(choices())})"), flush=True)
+
+
+def run(args):
+    tags = {"partial": "asr", "final": "asr✓", "interp": t("译", "out"), "error": t("错误", "error")}
 
     def on_text(ev):
-        if args.quiet:
+        if args.quiet and ev["kind"] != "error":
             return
-        tag = {"partial": "asr", "final": "asr✓", "interp": "译"}[ev["kind"]]
-        print(f"    [{tag}] {ev['text']}", flush=True)
+        print(f"    [{tags[ev['kind']]}] {ev['text']}", flush=True)
 
     li = LiveInterpreter(args.direction, layout=args.layout, on_text=on_text,
                          clone_audio=args.clone_audio, clone_text=args.clone_text, glossary=args.glossary,
-                         voices=args.voices).start()
+                         voices=args.voices, clone_lang=args.clone_lang, aec=args.aec).start()
     import sounddevice as sd
 
     def play_cb(outdata, frames, time_info, status):
@@ -51,28 +53,35 @@ def main():
             import soundfile as sf
             x, sr = sf.read(args.source_wav, dtype="float32")
             assert sr == SR_IN and x.ndim == 1, "test file must be 16k mono"
-            print(f">>> 测试模式：实时速度喂入 {args.source_wav}", flush=True)
+            print(t(f">>> 测试模式：实时速度喂入 {args.source_wav}", f">>> test mode: feeding {args.source_wav} at real-time pace"), flush=True)
             t0 = time.perf_counter()
             for i in range(0, len(x), 1600):
+                if li.error:
+                    break
                 li.feed(x[i:i + 1600])
                 time.sleep(max(0.0, t0 + (i + 1600) / SR_IN - time.perf_counter()))
         else:
             mic = sd.InputStream(samplerate=SR_IN, channels=1, dtype="float32", blocksize=1600,
-                                 callback=lambda indata, f, t, s: li.feed(indata[:, 0].copy()))
+                                 callback=lambda indata, f, t_, s: li.error or li.feed(indata[:, 0].copy()))
             mic.start()
-            print(">>> 实时同传已启动。请戴上耳机，对着麦克风说话；Ctrl-C 停止。", flush=True)
-            stop.wait()
+            print(t(">>> 实时同传已启动。请戴上耳机，对着麦克风说话；Ctrl-C 停止。",
+                    ">>> Live interpretation is running. Put on headphones and speak; Ctrl-C stops."), flush=True)
+            if sys.stdin.isatty():
+                print(t(">>> 回车：丢掉还没播出的译音；输入方向（如 zh-en）再回车：切换方向。",
+                        ">>> Enter: drop the interpretation not played yet; a direction (e.g. zh-en) + Enter: switch."),
+                      flush=True)
+                threading.Thread(target=_keys, args=(li,), daemon=True).start()
+            while not li.error:
+                stop.wait(0.5)
+            mic.stop()
     except KeyboardInterrupt:
         pass
     finally:
-        print(">>> 收尾中……", flush=True)
+        print(t(">>> 收尾中……", ">>> finishing..."), flush=True)
         li.close(drain=True)
         while li.backlog() > 0.05:
             time.sleep(0.1)
         time.sleep(0.3)
         out.stop()
-        print(">>> 已停止。", flush=True)
-
-
-if __name__ == "__main__":
-    main()
+        print(t(">>> 已停止。", ">>> stopped."), flush=True)
+    return 1 if li.error else 0

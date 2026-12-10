@@ -1,4 +1,7 @@
+import os
 import unittest
+
+os.environ["DRAGOMAN_LANG"] = "zh"   # the names below are the Chinese ones
 
 from dragoman.cli import build_parser, check_items
 

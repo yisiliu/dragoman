@@ -1,0 +1,27 @@
+name: Measurement / 实测报告
+description: Numbers or listening notes from your machine, room or language pair / 你的机器、房间或语言对上的数字和听感
+labels: [measurement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The project has only ever been measured on one machine and never with a live speaker (ROADMAP §1). A report from yours is a contribution.
+        这个项目只在一台机器上测过，也没有对着真人讲者验证过（ROADMAP §1）。你的实测就是贡献。
+  - type: input
+    attributes:
+      label: Machine / 机器
+      placeholder: M2 Pro 32 GB, macOS 15.5, plugged in, browser open
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What you ran / 运行了什么
+      description: Command line, direction, input (microphone, file, browser tab), headphones or loudspeaker. / 命令、方向、输入来源、耳机还是扬声器。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What you measured or heard / 测到或听到了什么
+      description: Benchmark output with sample size and whether it was one run or several; or what a listener noticed. / 基准输出（样本量、单次还是多次）；或听的人注意到了什么。
+    validations:
+      required: true

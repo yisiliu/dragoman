@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from dragoman.broadcast import Hub, ulaw_decode, ulaw_encode
+from dragoman.broadcast import Hub, is_loopback, key_ok, ulaw_decode, ulaw_encode
 
 
 class UlawTest(unittest.TestCase):
@@ -20,6 +20,22 @@ class UlawTest(unittest.TestCase):
         x = (0.004 * np.sin(2 * np.pi * 220 * np.arange(2400) / 24000)).astype(np.float32)
         y = ulaw_decode(ulaw_encode(x))
         self.assertGreater(10 * np.log10((x ** 2).mean() / ((x - y) ** 2).mean()), 20)
+
+
+class AccessTest(unittest.TestCase):
+    def test_without_a_key_everyone_may_listen(self):
+        self.assertTrue(key_ok("ch=interp", None))
+
+    def test_with_a_key_only_a_request_that_carries_it_may(self):
+        self.assertTrue(key_ok("ch=interp&key=room%2042", "room 42"))
+        self.assertFalse(key_ok("ch=interp", "room 42"))
+        self.assertFalse(key_ok("key=room", "room 42"))
+        self.assertFalse(key_ok("key=", "room 42"))
+
+    def test_the_audio_may_only_be_brought_from_this_machine(self):
+        self.assertTrue(is_loopback("127.0.0.1"))
+        self.assertTrue(is_loopback("::1"))
+        self.assertFalse(is_loopback("192.168.1.20"))
 
 
 class HubTest(unittest.TestCase):
@@ -88,6 +104,18 @@ class HubTest(unittest.TestCase):
         hub.pcm("interp", np.zeros(2400, np.float32))
         hub.pcm("interp", np.zeros(2400, np.float32))
         self.assertEqual(len(a.take()), 2)
+
+
+class SourceOriginTest(unittest.TestCase):
+    def test_a_program_or_the_extension_may_bring_the_audio(self):
+        from dragoman.broadcast import source_origin_ok
+        self.assertTrue(source_origin_ok(None))
+        self.assertTrue(source_origin_ok("chrome-extension://abcdefghijklmnop"))
+
+    def test_a_web_page_open_on_the_host_may_not(self):
+        from dragoman.broadcast import source_origin_ok
+        self.assertFalse(source_origin_ok("https://example.com"))
+        self.assertFalse(source_origin_ok("http://127.0.0.1:8770"))
 
 
 if __name__ == "__main__":

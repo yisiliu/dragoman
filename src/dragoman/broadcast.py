@@ -3,7 +3,8 @@ room's audio and serves a web page on the local network where anyone can listen 
 
     http://host:port/                 the listener page (web/listen.html)
     ws://host:port/listen?ch=interp   what the page connects to. ch = interp | source | none
-        server -> client  text: {"kind": "hello", "direction", "rates": {channel: Hz}, "recent": [...]}
+        server -> client  text: {"kind": "hello", "direction", "target", "rates": {channel: Hz}, "recent": [...]}
+                          (direction = the language heard, target = the one spoken)
                           then the interpreter's text events (partial / final / interp), and
                           binary: 8-bit mu-law mono audio of the chosen channel, 100 ms a frame,
                           sent only while there is sound - the page plays silence by itself
@@ -13,6 +14,11 @@ room's audio and serves a web page on the local network where anyone can listen 
                                       24 kHz int16 interpretation and text events back
 
 The audio comes from an input device of this machine (--input-device) or from one such client.
+Who may do what: a client may only BRING the audio from this machine itself (loopback) - anyone
+on the network could otherwise become the source of the room's interpretation. Listening is open
+to the network unless a key is set (--key): then the page and /listen want ?key=..., and the
+address printed for the listeners carries it. The key travels in clear text over http: it keeps
+out people who were not given the address, not somebody who can read the network.
 Mu-law and the silence gate keep a listener at 100-190 kbit/s without a codec dependency
 (16-bit PCM would be 384); a stalled phone loses its own oldest audio and holds nobody up.
 This module must not import mlx (see tts_worker).
@@ -22,9 +28,11 @@ import json
 import os
 import socket
 from collections import deque
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import numpy as np
+
+from dragoman.i18n import t
 
 PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web", "listen.html")
 CHANNELS = ("interp", "source", "none")
@@ -118,6 +126,26 @@ class Hub:
         return list(self.history)
 
 
+def is_loopback(host):
+    return host in ("127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost")
+
+
+def source_origin_ok(origin):
+    """Who may bring the audio, besides having to connect from this machine: a program (no Origin
+    header) or a browser extension. Any web page open in a browser on the host can reach
+    127.0.0.1 too, and would otherwise be able to make itself the room's source."""
+    return origin is None or origin.startswith("chrome-extension://")
+
+
+def key_ok(query, key):
+    """Whether a request's query string carries the listening key (always, when none is set)."""
+    if not key:
+        return True
+    import hmac
+    given = parse_qs(query).get("key", [""])[0]
+    return hmac.compare_digest(given.encode(), key.encode())
+
+
 def lan_address():
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
@@ -130,7 +158,7 @@ def lan_address():
 
 
 def serve(host, port, direction, input_device=None, voices=None, glossary=None, clone_audio=None,
-          clone_text=None):
+          clone_text=None, key=None, clone_lang=None):
     import websockets
     from websockets.datastructures import Headers
     from websockets.http11 import Response
@@ -145,13 +173,15 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
         loop = asyncio.get_running_loop()
         hub = Hub()
         li = LiveInterpreter(direction, layout="mono", voices=voices, glossary=glossary,
-                             clone_audio=clone_audio, clone_text=clone_text,
+                             clone_audio=clone_audio, clone_text=clone_text, clone_lang=clone_lang,
                              on_text=lambda ev: loop.call_soon_threadsafe(hub.text, ev))
-        print(">>> 正在加载模型…", flush=True)
+        print(t(">>> 正在加载模型…", ">>> loading the models..."), flush=True)
         await asyncio.to_thread(li.start)
         bringer = [None]   # the one client that brings the audio, when no input device does
 
         def on_source(pcm):
+            if li.error:   # the recognizer died: reported by report(), nothing more can be fed
+                return
             li.feed(pcm)
             hub.pcm("source", pcm)
 
@@ -185,7 +215,8 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
             listener = hub.join(channel)
             sender = asyncio.create_task(send(ws, listener))
             try:
-                await ws.send(json.dumps({"kind": "hello", "direction": direction, "recent": hub.recent(),
+                await ws.send(json.dumps({"kind": "hello", "direction": li.direction, "target": li.target,
+                                          "recent": hub.recent(),
                                           "rates": {"interp": SR_OUT, "source": SR_IN}}, ensure_ascii=False))
                 async for msg in ws:
                     if isinstance(msg, str):
@@ -206,7 +237,7 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
             bringer[0] = ws
             listener = hub.join("pcm16")
             sender = asyncio.create_task(send(ws, listener))
-            print(">>> 音源已接入（客户端推流）", flush=True)
+            print(t(">>> 音源已接入（客户端推流）", ">>> the audio source is connected (brought by a client)"), flush=True)
             try:
                 await ws.send(json.dumps({"kind": "ready"}))
                 async for msg in ws:
@@ -216,13 +247,18 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
                 bringer[0] = None
                 sender.cancel()
                 hub.leave(listener)
-                print(">>> 音源已断开，等待重新接入", flush=True)
+                print(t(">>> 音源已断开，等待重新接入", ">>> the audio source is gone; waiting for it to come back"), flush=True)
 
         async def handler(ws):
             url = urlparse(ws.request.path)
             try:
                 if url.path == "/listen":
+                    if not key_ok(url.query, key):
+                        await ws.close(1008, "wrong or missing key")
+                        return
                     await listen(ws, parse_qs(url.query).get("ch", ["interp"])[0])
+                elif not is_loopback(ws.remote_address[0]) or not source_origin_ok(ws.request.headers.get("Origin")):
+                    await ws.close(1008, "the audio source must connect from the machine running dragoman")
                 else:
                     await bring(ws)
             except websockets.ConnectionClosed:
@@ -231,8 +267,11 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
         def http(connection, request):
             if request.headers.get("Upgrade", "").lower() == "websocket":
                 return None
-            if urlparse(request.path).path != "/":
+            url = urlparse(request.path)
+            if url.path != "/":
                 return connection.respond(404, "not found\n")
+            if not key_ok(url.query, key):
+                return connection.respond(403, "wrong or missing key: open the full address the host gave you\n")
             return Response(200, "OK", Headers([("Content-Type", "text/html; charset=utf-8"),
                                                 ("Content-Length", str(len(page))),
                                                 ("Cache-Control", "no-store")]), page)
@@ -240,15 +279,24 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
         async def report():
             while True:
                 await asyncio.sleep(30)
+                if li.error:
+                    print(t(f">>> 同传已停止：{li.error}。请重启 dragoman broadcast。",
+                            f">>> the interpretation has stopped: {li.error}. Restart dragoman broadcast."), flush=True)
+                    continue
                 dropped = sum(l.dropped for l in hub.listeners)
-                print(f">>> 听众 {hub.count() - (bringer[0] is not None)}，译音排队 {li.backlog():.1f}s"
-                      + (f"，慢连接累计丢帧 {dropped}" if dropped else ""), flush=True)
+                n = hub.count() - (bringer[0] is not None)
+                print(t(f">>> 听众 {n}，译音排队 {li.backlog():.1f}s" + (f"，慢连接累计丢帧 {dropped}" if dropped else ""),
+                        f">>> listeners {n}, interpretation queued {li.backlog():.1f}s"
+                        + (f", frames dropped on slow connections {dropped}" if dropped else "")), flush=True)
 
         async with websockets.serve(handler, host, port, process_request=http, max_size=None):
             shown = lan_address() if host in ("0.0.0.0", "") else host
-            print(f">>> 听众打开  http://{shown}:{port}/   （同一局域网）", flush=True)
-            print(">>> 音源：" + (f"输入设备 {input_device}" if mic is not None else
-                                  f"等待客户端推流（把浏览器扩展的服务器地址设为 ws://127.0.0.1:{port}）"), flush=True)
+            address = f"http://{shown}:{port}/{'?key=' + quote(key) if key else ''}"
+            print(t(f">>> 听众打开  {address}   （同一局域网）", f">>> listeners open  {address}   (same local network)"), flush=True)
+            print(t(">>> 音源：", ">>> source: ") + (t(f"输入设备 {input_device}", f"input device {input_device}") if mic is not None else
+                  t(f"等待客户端推流（把浏览器扩展的服务器地址设为 ws://127.0.0.1:{port}）",
+                    f"waiting for a client to bring it (set the browser extension's server address to ws://127.0.0.1:{port})")),
+                  flush=True)
             tasks = [asyncio.create_task(pump()), asyncio.create_task(report())]
             try:
                 await asyncio.Future()

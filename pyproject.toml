@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "dragoman"
 version = "0.1.0"
-description = "Local Chinese-English simultaneous speech interpretation on Apple Silicon"
+description = "Local simultaneous speech interpretation on Apple Silicon (Chinese, English, Spanish)"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]

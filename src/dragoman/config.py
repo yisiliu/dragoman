@@ -2,8 +2,19 @@
 read this, so the gate always measures the system that actually runs."""
 import os
 
-# where the models live (layout in docs/DEVELOPMENT.md); DRAGOMAN_MODELS overrides
-MODELS = os.environ.get("DRAGOMAN_MODELS") or os.path.expanduser("~/Workspace/models/dragoman")
+from dragoman.langs import pair
+
+def models_dir(env=os.environ, exists=os.path.exists, home=os.path.expanduser("~")):
+    """Where the models live (layout in docs/DEVELOPMENT.md): DRAGOMAN_MODELS if set; else the
+    folder this project used before it had a convention, if it is there (nobody should have to
+    move 27 GB); else the place macOS gives an application's data."""
+    legacy = os.path.join(home, "Workspace", "models", "dragoman")
+    if env.get("DRAGOMAN_MODELS"):
+        return os.path.expanduser(env["DRAGOMAN_MODELS"])
+    return legacy if exists(legacy) else os.path.join(home, "Library", "Application Support", "Dragoman", "models")
+
+
+MODELS = models_dir()
 TTS_MODEL = f"{MODELS}/tts"          # Qwen3-TTS Base: cloned voice (needs a reference)
 TTS_MODEL_PRESET = f"{MODELS}/tts-cv"  # CustomVoice: preset voices, no reference
 # MT: Hy-MT2 (Tencent, Apache-2.0, official GGUF). LocalAgreement calls MT on every ASR update,
@@ -15,15 +26,22 @@ MT_MODEL = f"{MODELS}/mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf"
 _LLAMA_BUILD = f"{MODELS}/tools/llama-b11064/llama-server"
 LLAMA_SERVER = _LLAMA_BUILD if os.path.exists(_LLAMA_BUILD) else "llama-server"
 MT_STYLE = "hymt"
-MT_PORT = 8090
+# DRAGOMAN_MT_PORT / DRAGOMAN_JUDGE_PORT move the two local servers off their default ports
+MT_PORT = int(os.environ.get("DRAGOMAN_MT_PORT") or 8090)
 MT_URL = f"http://127.0.0.1:{MT_PORT}"
-# the clause-level and WRITE/WAIT policies (kept for A/B) need an instructable chat model
-LEGACY_MT = dict(mt_url="http://127.0.0.1:8089", mt_style="qwen")
+# the judge (bench/judge.py), also the instructable chat model the clause-level and WRITE/WAIT
+# policies (kept for A/B) need; started by hand, see docs/DEVELOPMENT.md
+JUDGE_PORT = int(os.environ.get("DRAGOMAN_JUDGE_PORT") or 8089)
+JUDGE_URL = f"http://127.0.0.1:{JUDGE_PORT}"
+LEGACY_MT = dict(mt_url=JUDGE_URL, mt_style="qwen")
 
 # default reference voices and the voice pool, shipped inside the package
 ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
 # the realtime recognizers, by source language: read by profiles.py (live) and asr_worker.py (bench)
-LIVE_ASR = {"en": f"{MODELS}/asr/nemotron-560ms", "zh": f"{MODELS}/asr/x-asr-480ms"}
+# nemotron35 is NVIDIA's multilingual streaming model (one model, the language is named per
+# stream); its card recommends the English-only model for English and rates its Mandarin lower
+LIVE_ASR = {"en": f"{MODELS}/asr/nemotron-560ms", "zh": f"{MODELS}/asr/x-asr-480ms",
+            "es": f"{MODELS}/asr/nemotron35-560ms"}
 
 PRODUCT = dict(
     waitk=True, interpret_mode=True, decision="la", rule2=0.6, rule3=15.0,
@@ -52,6 +70,8 @@ PRODUCT = dict(
     #   "fixed"   one voice, assets/ref_<lang>.wav
     voices="pool",
 )
+# Policy numbers come in two halves, because a direction is a (source, target) pair: what depends
+# on the language being HEARD (BY_SOURCE) and what depends on the one being SPOKEN (BY_TARGET).
 # thresholds are in source characters: English runs ~13 chars/s, Chinese ~4 chars/s
 #   min_chars = smallest ASR commit, write_min = smallest spoken unit, max_s = forced cut
 #   min_growth = source characters that must arrive before MT is asked again: R2T2 emits a
@@ -77,11 +97,15 @@ PRODUCT = dict(
 #   speech lag swings 3.0-4.5s between identical runs there). 8: 20 pauses, 10: 16, 14: 13 but
 #   4.92s; punctuation only: 10 and 4.77s. Committing later instead (holdback 2, min_growth 8)
 #   costs 0.26-0.57s for +0.2 chrF and the same unit size.
-BY_DIRECTION = {
-    "en": dict(min_chars=15, write_min=25, max_s=120, holdback=1, idle_sec=1.5, speak_units=(4, 16), min_growth=0,
-               speak_eager=(12, 1.0)),
-    "zh": dict(min_chars=6, write_min=8, max_s=36, holdback=1, idle_sec=1.5, speak_units=(3, 12), min_growth=0,
-               speak_eager=(3, 1.0)),
+BY_SOURCE = {
+    "en": dict(min_chars=15, write_min=25, max_s=120, idle_sec=1.5, min_growth=0),
+    "zh": dict(min_chars=6, write_min=8, max_s=36, idle_sec=1.5, min_growth=0),
+    "es": dict(min_chars=15, write_min=25, max_s=120, idle_sec=1.5, min_growth=0),   # as English: 14 chars/s on FLEURS
+}
+BY_TARGET = {
+    "zh": dict(holdback=1, speak_units=(4, 16), speak_eager=(12, 1.0)),
+    "en": dict(holdback=1, speak_units=(3, 12), speak_eager=(3, 1.0)),
+    "es": dict(holdback=1, speak_units=(3, 12), speak_eager=(3, 1.0)),   # as English, counted in words
 }
 # R2T2 emits a partial per word; without a growth gate the MT saw one-word sources and
 # printed dictionary alternatives ("采纳/采用"). Measured on R2T2 traces: zh judge 82.1 -> 90.0
@@ -90,11 +114,17 @@ BY_DIRECTION = {
 ASR_TUNING = {"r2t2": {"en": dict(min_growth=10), "zh": dict(min_growth=4)}}
 
 
+def by_direction(direction):
+    """The policy numbers of a direction ("en-zh", or anything langs.pair takes)."""
+    p = pair(direction)
+    return dict(BY_SOURCE[p.source], **BY_TARGET[p.target])
+
+
 def product(direction):
-    cfg = dict(PRODUCT, **BY_DIRECTION[direction])
+    cfg = dict(PRODUCT, **by_direction(direction))
     for key, per_dir in ASR_TUNING.items():
         if key in os.environ.get("DRAGOMAN_ASR_DIR", ""):
-            cfg.update(per_dir[direction])
+            cfg.update(per_dir[pair(direction).source])
     return cfg
 
 
@@ -105,14 +135,17 @@ def clone_ref(target_lang):
         return wav, f.read().strip()
 
 
-def clone_setup(ref_audio, ref_text, target_lang):
+def clone_setup(ref_audio, ref_text, target_lang, ref_lang=None):
     """(ref_audio, ref_text) to hand the TTS. The transcript switches on in-context cloning,
     which sounds most like the speaker - when the reference is in the language being spoken.
     Across languages it is unsteady (real voice, zh reference -> en speech: worst segment 0.27,
     spread 0.09, against 0.51 / 0.03 for speaker-embedding-only cloning), so the transcript is
-    dropped and only the speaker embedding is used."""
+    dropped and only the speaker embedding is used. `ref_lang` names the reference's language;
+    without it the transcript's script decides between Chinese and English - a reference in any
+    other language then counts as English and is cloned by its embedding, which always works."""
     if not ref_text:
         return ref_audio, None
-    cjk = sum("一" <= c <= "鿿" for c in ref_text)
-    ref_lang = "zh" if cjk > 0.3 * len(ref_text.replace(" ", "")) else "en"
+    if not ref_lang:
+        cjk = sum("一" <= c <= "鿿" for c in ref_text)
+        ref_lang = "zh" if cjk > 0.3 * len(ref_text.replace(" ", "")) else "en"
     return ref_audio, (ref_text if ref_lang == target_lang else None)

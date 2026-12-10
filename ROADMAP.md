@@ -1,75 +1,82 @@
 # Roadmap
 
-What is open, as of 2026-12-10. Nothing here is scheduled; it is a list of what would make Dragoman better, roughly in order of how much it would help. The measurements behind it are in `docs/TECH-STACK.md` (Chinese).
+What is open, as of 2026-12-11. Nothing here is scheduled; it is a list of what would make Dragoman better, roughly in order of how much it would help. The measurements behind it are in `docs/TECH-STACK.md` (Chinese).
+
+The list of 2026-12-10 was worked through on 2026-12-11. What that pass did is at the end, with what each item was verified by; everything above it is still open.
 
 ## 1. Validation that has not happened
 
-The system has been measured on synthetic speech, FLEURS read speech and a few recordings of real talks. It has not been used for real.
+The system has been measured on synthetic speech, FLEURS read speech and a few recordings of real talks. It has not been used for real, and none of this can be done without people and hardware.
 
 - A live session with a real microphone and loudspeaker. Only a fake loudspeaker has been tested.
+- **The echo canceller (`dragoman live --aec`) on a real loudspeaker and microphone.** It was built and measured in a simulated room only: no loudspeaker distortion, no clock drift between the two devices. Whether it works in a room is unknown.
+- Cancelling and switching direction with a person at the keyboard. Unit tests and a fake-clock session only.
 - `dragoman broadcast` on phones (iOS Safari, Android) and on real Wi-Fi with tens of listeners; `--input-device` with a real line input.
-- The Chrome extension loaded as an extension: tab-capture permission, popup and background messaging, subtitle injection. The audio page was tested inside an ordinary web page.
+- The Chrome extension loaded as an extension: tab-capture permission, popup and background messaging, subtitle injection, and now its English and Chinese locales. The audio page was tested inside an ordinary web page.
+- Spanish, by someone who speaks it: the four preset voices reading Spanish were checked by a recognizer, not by ears; the output was scored by chrF, not by a judge who knows the language.
 - Accents, far-field microphones, several speakers talking over each other, background music.
 - Any Mac other than an M3 Max with 128 GB. Memory and speed on smaller machines are unknown.
+- The continuous-integration workflow has not run yet (it runs on GitHub, on the first push that contains it).
 
-Reports from any of these are useful even without a fix.
+Reports from any of these are useful even without a fix; there is an issue template for them.
 
-## 2. More language pairs
+## 2. More languages
 
-Today only Chinese ↔ English works, and the assumption is spread through the code. The pieces:
+Spanish was added by following `docs/DEVELOPMENT.md` §6b, which is now the checklist. The recognizer that came with it (Nemotron-3.5 multilingual) also covers German, French, Japanese and Korean, and the translation model covers them too, so each of those needs: an entry in `langs.py`, reference voices generated and checked, the per-language numbers in `config.py`, a FLEURS run in both directions, and someone who can listen.
 
-| Piece | State | What another language needs |
-|---|---|---|
-| Direction | One string names the source language and the target is the other one (`api.py`, `pipeline.py`, `offline.py`, `la_policy.py`, the CLI `choices`) | A (source, target) pair passed through. This is the first step and can be done with no change in behaviour |
-| Streaming ASR | Nemotron (English only) and X-ASR (Chinese–English), chosen in `config.LIVE_ASR` | A streaming model for the source language that sherpa-onnx can run; entries in `asr_worker.BACKENDS` (and a loader branch if it is a new model family), `setup_models.py` and `cli.check_items` |
-| Translation | Hy-MT2 with its fixed template; the target language name comes from `mt_client.HYMT_LANG` | `HYMT_LANG` is keyed by source language, so it has to be re-keyed by target; `unfinished()` picks the ellipsis by language. And the model has to cover the pair (check its model card) |
-| Segmentation and agreement | Sentence ends, clause breaks, word joining are written per language in `la_policy.py`, `align.py`, `offline.py`, `stable_prefix.py`, `glossary.py`; unit sizes are in `config.BY_DIRECTION` | Rules for the new language: does it use spaces, what ends a sentence, how long a speakable unit is |
-| TTS | Qwen3-TTS Base cloning; reference clips `assets/ref_<lang>` and `assets/voices/<name>.<lang>` exist for `zh` and `en` only | Reference clips made with `bench/make_fixtures.py` and `make_voices.py`, if the TTS speaks the language (check its model card), and a talking pace in `tempo.py` and `voices.py`. Those two scripts hard-code Chinese and English text, and `tempo.ref_tempo` and `config.clone_setup` treat any text without CJK characters as English |
-| Speaker tracking | CAM++ zh-en embeddings; pitch thresholds for gender calibrated on FLEURS English and Chinese | Re-checking with `bench/spkbench.py` on the new language |
-| Benchmarks | FLEURS `en_us` and `cmn_hans_cn`; scoring counts Chinese in characters and English in words | The FLEURS split for the language, and a tokenisation in `latency.py` and `simbench.py` |
+Open for Spanish itself:
 
-A good first pull request is the refactor alone: introduce the language pair, keep zh ↔ en as the only values, and show that `simbench.py run --mt-cache` prints the same lines before and after. The second adds one language with its numbers.
+- Glossary hotwords have not been tried with the multilingual recognizer.
+- The pitch thresholds that pick a voice of the speaker's gender were calibrated on English and Chinese.
+- The unit sizes are English's, copied. English → Spanish comes out in units of 4.8 words on average, which may sound chopped.
+- The multilingual recognizer exists only as an int8 export; for the English model int8 costs about 5 points of WER.
 
 ## 3. Quality
 
 - **Recognition of proper nouns is the bottleneck.** The same translator scores 97–99 on reference transcripts and 75–81 on real recognition. The glossary helps for terms known in advance; names nobody listed are still misheard.
 - A more accurate recognizer (Confucius4-R2T2) exists and is used for files, but it runs on the GPU and falls behind when the desktop is busy. Neural Engine ports of it exist; none has been run here.
-- Sentence-final numbers are sometimes dropped on the ACL talks ("an F1 score of eighty six"); the cause has not been looked for.
-- WER is computed without normalising numbers, so it is pessimistic.
+- Word error rates are now printed twice, with and without numbers (16.7% and 11.6% on the English set), because the reference writes "11:35" where the recognizer says "eleven thirty five". A real normaliser that maps one form onto the other is still missing.
 
 ## 4. Latency
 
-- English → Chinese does not speak mid-clause until 12 characters have accumulated (a unit that ends in punctuation goes out from 4), on purpose: shorter units broke the output inside clauses on a real lecture. On the bundled recording this misses the project's own EVS gate (median 4.2 s against 4.0 s, p90 6.3 s against 5.0 s). Either the gate or the policy should change; a policy that finds clause boundaries from function words rather than a character count is one idea.
+- English → Chinese does not speak mid-clause until 12 characters have accumulated (a unit that ends in punctuation goes out from 4), on purpose: shorter units broke the output inside clauses on a real lecture. On the bundled recording this misses the project's own EVS gate (median 4.2–4.7 s against 4.0 s, p90 6.3 s against 5.0 s). Either the gate or the policy should change. Cutting before words that open a clause (但是, 因为, 通过 …) was tried on 2026-12-11: it fires 3–5 times in 100 sentences and moves the stream-level lag by 0.03 s, so it was not kept. What is needed is a boundary that exists in most clauses, which means knowing where words end.
 - Smaller ASR chunks (160 ms) gained 0.6–0.9 s in simulation at a cost in quality (chrF 36.8 → 33.3 for English), but only 0.2–0.5 s for English → Chinese and nothing for Chinese → English with the real TTS. Tried for English and reverted because numbers were read out digit by digit.
 - Feeding text into one TTS session incrementally would remove per-unit start-up, but mlx-audio has no interface for it.
 
 ## 5. Missing features
 
-- **Echo cancellation.** Without it a loudspeaker near the microphone gets re-interpreted, so headphones are mandatory.
-- Cancelling or interrupting an interpretation that is under way; switching direction without restarting.
-- Authentication for `dragoman broadcast`. Anyone on the network can listen, and with no input device the first client to connect as a source becomes the source.
-- A command-line interface and web pages in English. The CLI help and output, the listener page and the extension are in Chinese.
-- A default models folder that follows platform conventions. It is `~/Workspace/models/dragoman` unless `DRAGOMAN_MODELS` is set.
-- Platforms other than Apple Silicon. MLX runs the TTS and one recognizer; the rest (sherpa-onnx, llama.cpp) is portable.
+- Platforms other than Apple Silicon. MLX runs the TTS and one recognizer; the rest (sherpa-onnx, llama.cpp, and everything written here, the echo canceller included) is portable. It needs a second TTS backend behind `tts_worker.py` and a machine to measure it on.
+- Encryption for `dragoman broadcast`. `--key` keeps out people who were not given the address, but page and key travel over plain http.
+- Cancel and switch-direction buttons in the extension and on the listener page. The server understands `CANCEL` and `DIRECTION xx-yy`; only `dragoman live` has keys for them.
+- In `dragoman broadcast`, switching direction for the whole room.
 
 ## 6. Known defects
 
-Found by reading the code, not by reproducing them; none has a fix yet.
+- During `switch()`, about 1–3 s of speech is not interpreted while the other recognizer loads. Keeping both recognizers loaded would remove the gap at the cost of memory.
+- The echo canceller needs about 10 s of interpretation playing before it has converged; until then the echo passes.
+- `TtsProcess.drain()` can return early if a unit is handed over at the very moment the previous one finishes: the "idle" flag is set by one thread and cleared by another without a lock. Found by reading the code, not reproduced.
+- `r2t2_llama.py` (an experiment that was not adopted) is still in the package, because `asr_worker.py` loads it for model folders ending in `-gguf`.
+- `controller.Interpreter`, the Qwen prompt family in `mt_client.py` and the `local` / `mt` decisions are no longer on any shipped path. They stay as the baselines `simbench.py` compares against.
 
-- `LiveInterpreter`: if the ASR child process dies (a missing model, for instance), the controller thread exits silently and `feed()` can then block on a full queue; the bench pipeline raises an error in the same situation. Neither path has a timeout on TTS start-up.
-- `LiveInterpreter(profile=…)` replaces the whole profile, so a dict with only the keys you want to change fails in `start()` with a `KeyError`.
-- `dragoman serve`: an unknown `?direction=` or `?layout=` ends the connection with an exception instead of an error message, and an unknown `?voices=` silently behaves as `pool`. Closing a session blocks the event loop while it drains, which stalls other sessions.
-- The translation server is left running after `dragoman` exits. That is deliberate today (the next start is instant, and `simbench.py run` relies on it), but nothing stops it or says so. `mt_server.alive()` accepts any server that answers on port 8090, whatever model it serves.
-- `--voices speaker` writes clips of the speaker's voice to a temporary folder and does not delete them.
-- `LiveInterpreter(idle_flush_sec=…)` is accepted and ignored. The `mt_port` profile key moves the client but not the server, and `mt_model` is read by nothing.
-- `pipeline.py` carries defaults that differ from the shipped configuration. `bench.py` (default profile) and `demo.py` override them; `bench.py --profile sentence` still runs on them.
-- Ports 8090 (translation) and 8089 (judge and legacy policies) are fixed in the code.
+## What the 2026-12-11 pass did
 
-## 7. Clean-up
+Each line says how it was checked. "Simulated" and "unit tests" mean exactly that: see §1 for what still needs a person.
 
-- Legacy code kept for comparison and no longer on any shipped path: `live.py`, `controller.Interpreter`, the Qwen prompt family in `mt_client.py`, the `local` and `mt` decisions. `r2t2_llama.py` and `t3po_policy.py` are records of experiments that were not adopted.
-- Bench-only modules (`pipeline.py`, `metrics.py`, `latency.py`, `playback.py`) are installed with the package.
-- A script that fetches the benchmark datasets. Today that is done by hand (`docs/DEVELOPMENT.md` §4).
-- Continuous integration for the unit tests and the extension tests.
-- Per-sentence scoring does not work on continuous speech without pauses; a document-level judge or re-segmentation is needed.
-- The licences of two downloaded models have not been verified (the CAM++ speaker model, and the repository holding the streaming X-ASR files).
+| Item of 2026-12-10 | State | Checked by |
+|---|---|---|
+| (source, target) language pair through the code | Done, behaviour unchanged | `simbench.py run --mt-cache` printed the same lines before and after, both directions |
+| A second language | Spanish: en ↔ es, zh ↔ es | FLEURS, 30 sentences a direction, one run: numbers in TECH-STACK; `bench.py` end to end for en → es and es → en, backlog gate passes |
+| Echo cancellation | `--aec`, experimental | Simulated room: recognizer WER 65% → 21% with an echo as loud as the speaker (17% without echo); one fake-clock session with the interpreter's own output fed back into its microphone |
+| Cancel; switch direction without restarting | `LiveInterpreter.cancel()` / `.switch()`, keys in `dragoman live`, commands over the socket | Unit tests; one fake-clock session through the library (cancel dropped 1.1 s of queued audio, the switch took 0.6 s). The socket commands and the keys were not exercised end to end |
+| Authentication for `broadcast` | `--key`; only a program or a browser extension on this machine can be the source | Unit tests; a running broadcast probed over real sockets (403 / close 1008 without the key, the LAN address refused as a source) |
+| English interface | CLI, listener page, extension: English or Chinese by locale | Unit test that no Chinese is left in the English help; the pages by reading them, not in a browser |
+| Default models folder | `~/Library/Application Support/Dragoman/models` for a new install; an existing `~/Workspace/models/dragoman` keeps being used | Unit tests |
+| Defects of §6 (dead recognizer, partial profile, query validation, blocking close, speaker clips, ignored arguments, diverging defaults, fixed ports, translation server left running) | Fixed; `dragoman stop` added | Unit tests, a session with a missing model |
+| Legacy and bench-only modules in the package | Moved to `bench/` | Unit tests, replay |
+| Script that fetches the benchmark data | `bench/fetch_data.py` | FLEURS Spanish was fetched with it |
+| Continuous integration | `.github/workflows/tests.yml` | Not run yet |
+| Document-level judging | `judge.py --window N` | Unit tests |
+| Unverified licences | CAM++ and X-ASR are Apache-2.0 | Their model cards |
+| Sentence-final numbers dropped | Not dropped: the number is said after a pause and counted to the next sentence by the per-sentence scorer | The recorded trace |
+| WER without number normalisation | Reported both ways | Unit tests |
+| Clause boundaries from function words | Tried, no gain, not kept | Replay, 100 sentences |

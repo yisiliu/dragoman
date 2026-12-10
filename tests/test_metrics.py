@@ -1,6 +1,7 @@
 import unittest
 
-from dragoman.metrics import speech_lag, segment_rows
+import benchpath  # noqa: F401
+from metrics import speech_lag, segment_rows
 
 LOG = [
     {"event": "feed_start", "t": 100.0},

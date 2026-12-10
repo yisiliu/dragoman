@@ -9,7 +9,7 @@ class ParentStaysMlxFreeTest(unittest.TestCase):
         # the TTS spawn worker hangs if the parent process has initialised MLX
         bench = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bench")
         code = (f"import sys; sys.path.insert(0, {bench!r});"
-                "import dragoman.pipeline, dragoman.live, dragoman.api, dragoman.offline, dragoman.cli, bench;"
+                "import pipeline, legacy_live, dragoman.api, dragoman.offline, dragoman.cli, bench;"
                 "sys.exit(any(m == 'mlx' or m.startswith('mlx.') for m in sys.modules))")
         self.assertEqual(subprocess.run([sys.executable, "-c", code]).returncode, 0)
 

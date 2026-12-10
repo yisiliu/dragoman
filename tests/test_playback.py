@@ -1,6 +1,7 @@
 import unittest
 
-from dragoman.playback import PlaybackClock, VirtualTts, backlog_slope
+import benchpath  # noqa: F401
+from playback import PlaybackClock, VirtualTts, backlog_slope
 
 
 class PlaybackClockTest(unittest.TestCase):

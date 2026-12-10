@@ -9,6 +9,8 @@ not against wall-clock guesses.
 from dataclasses import dataclass
 from typing import Optional
 
+from dragoman.langs import spaced
+
 
 @dataclass
 class Commit:
@@ -44,7 +46,7 @@ class StablePrefix:
         stable = text
         for _, t in self.history[old[-1]:]:
             stable = _common_prefix(stable, t)
-        if self.direction == "en" and not self._word_closed(text, len(stable)):
+        if spaced(self.direction) and not self._word_closed(text, len(stable)):
             stable = stable[:stable.rfind(" ") + 1]  # last word may still grow: keep whole words only
         if not text.startswith(self.committed):
             self.committed = _common_prefix(self.committed, text)  # accept rewrite

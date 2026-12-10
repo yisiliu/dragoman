@@ -8,27 +8,31 @@
   #status { margin-top: 8px; min-height: 1.5em; }
   #status.error { color: #b00020; }
 </style>
-<label>方向
+<label><span data-i18n="direction"></span>
   <select id="direction">
-    <option value="en">英 → 中</option>
-    <option value="zh">中 → 英</option>
+    <option value="en-zh">EN → ZH</option>
+    <option value="zh-en">ZH → EN</option>
+    <option value="en-es">EN → ES</option>
+    <option value="es-en">ES → EN</option>
+    <option value="zh-es">ZH → ES</option>
+    <option value="es-zh">ES → ZH</option>
   </select>
 </label>
-<label>原声
+<label><span data-i18n="original"></span>
   <select id="mode">
-    <option value="duck">压低（15%）</option>
-    <option value="split">左耳原声 / 右耳译音</option>
-    <option value="mute">静音</option>
+    <option value="duck" data-i18n="modeDuck"></option>
+    <option value="split" data-i18n="modeSplit"></option>
+    <option value="mute" data-i18n="modeMute"></option>
   </select>
 </label>
-<label>译音音色
+<label><span data-i18n="voices"></span>
   <select id="voices">
-    <option value="pool">按讲者性别选预设音色</option>
-    <option value="speaker">讲者本人的声音（克隆）</option>
-    <option value="fixed">固定一个音色</option>
+    <option value="pool" data-i18n="voicesPool"></option>
+    <option value="speaker" data-i18n="voicesSpeaker"></option>
+    <option value="fixed" data-i18n="voicesFixed"></option>
   </select>
 </label>
-<label>服务地址
+<label><span data-i18n="server"></span>
   <input id="url" spellcheck="false">
 </label>
 <button id="toggle"></button>

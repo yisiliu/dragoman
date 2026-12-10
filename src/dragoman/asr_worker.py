@@ -35,6 +35,7 @@ VAD_MODEL = f"{MODELS}/vad/silero_vad.onnx"
 BACKENDS = {
     "zh": ("xasr", LIVE_ASR["zh"]),        # 160ms: FLEURS sim 4.43 -> 3.87s (chrF 68.1 -> 66.7) but the fixture end to end got slower (4.36-4.46 -> 4.53-4.91s)
     "en": ("nemotron", LIVE_ASR["en"]),  # FLEURS 100: 4.69s speech LAAL / chrF 36.8; 160ms: 3.77s / 33.3, numbers read digit by digit
+    "es": ("nemotron", LIVE_ASR["es"]),
 }
 # seconds a partial must survive before it counts as confirmed. Paraformer rewrites its
 # hypothesis; Nemotron (greedy transducer) only appends: 0 revisions in 66 partials measured.
@@ -140,6 +141,8 @@ def asr_events(chunks, direction, rule2=0.6, rule3=15.0, endpointing=False, mode
     recognizer = _build_recognizer(direction, rule2, rule3, endpointing, model_dir, glossary)
     vad = _build_vad()
     stream = recognizer.create_stream()
+    if "nemotron35" in (model_dir or os.environ.get("DRAGOMAN_ASR_DIR") or BACKENDS[direction][1]):
+        stream.set_option("language", direction)   # the multilingual model: named, not left to its detection
     # leading silence: streaming encoder needs left context before the first word
     stream.accept_waveform(16000, np.zeros(int(0.3 * 16000), dtype=np.float32))
     while recognizer.is_ready(stream):

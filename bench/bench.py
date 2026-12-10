@@ -18,9 +18,10 @@ import statistics
 
 from dragoman import mt_server
 from dragoman.config import LEGACY_MT, MT_URL, TTS_MODEL, TTS_MODEL_PRESET, clone_ref, product
-from dragoman.metrics import coverage, segment_rows, speech_lag
-from dragoman.pipeline import run_pipeline
-from dragoman.playback import backlog_slope
+from dragoman.langs import choices, pair
+from metrics import coverage, segment_rows, speech_lag
+from pipeline import LEGACY_SENTENCE, run_pipeline
+from playback import backlog_slope
 
 
 REFS = {
@@ -45,14 +46,14 @@ def analyze(wav, log_path, direction):
     if any(e["event"] == "final" for e in events):  # finals already hold everything the commits do
         commits = [e["text"] for e in events if e["event"] == "final"]
     skipped = [e for e in events if e["event"] == "dedup_skip"]
-    lag = speech_lag(events, "zh" if direction == "en" else "en", next(e["dur"] for e in events if e["event"] == "start"))
+    lag = speech_lag(events, pair(direction).target, next(e["dur"] for e in events if e["event"] == "start"))
     return segment_rows(events), coverage(reference_text(wav), commits), skipped, lag
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("wavs", nargs="+")
-    ap.add_argument("--direction", choices=["zh", "en"], default="zh")
+    ap.add_argument("--direction", choices=choices(), default="zh")
     ap.add_argument("--profile", choices=["product", "sentence"], default="product",
                     help="product = shipped config; sentence = legacy sentence-level path")
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE",
@@ -65,7 +66,7 @@ def main():
     server = mt_server.ensure()
 
     if args.profile == "product":
-        ref_audio, ref_text = clone_ref("zh" if args.direction == "en" else "en")
+        ref_audio, ref_text = clone_ref(pair(args.direction).target)
         tts_model = TTS_MODEL
         base = product(args.direction)
         kwargs = dict(base, tts_clone_audio=ref_audio, tts_clone_text=ref_text)
@@ -76,7 +77,7 @@ def main():
                 continue
             kwargs[k] = (v == "True") if isinstance(base[k], bool) else type(base[k])(v)  # KeyError on a typo beats a silently ignored override
     else:
-        tts_model, kwargs = TTS_MODEL_PRESET, {}
+        tts_model, kwargs = TTS_MODEL_PRESET, dict(LEGACY_SENTENCE)
 
     all_rows = []
     all_covs = []

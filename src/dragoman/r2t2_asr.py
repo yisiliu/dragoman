@@ -10,6 +10,8 @@ stays mlx-free.
 """
 import numpy as np
 
+from dragoman.langs import spaced
+
 LANGUAGE = {"en": "English", "zh": "Chinese"}
 SR = 16000
 
@@ -28,7 +30,7 @@ def rollback(tok, text, k):
 def whole_words(text, direction, finished):
     """The committed text can end inside an English word (the rollback is in tokens):
     'Techn', 'formal'. Hold the last word back until a space or the end shows it is whole."""
-    if finished or direction != "en" or not text or text[-1] in " ,.;:?!":
+    if finished or not spaced(direction) or not text or text[-1] in " ,.;:?!":
         return text
     return text[:text.rfind(" ") + 1].rstrip() if " " in text else ""
 

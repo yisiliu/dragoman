@@ -25,9 +25,11 @@ class VirtualTts:
     audio (stretched by the backlog rule), played back to back. Calibrated on the product
     TTS with the leading silence trimmed, 20 units per language, 2026-12-08:
     zh -0.14 + 0.21/char, first sound after 0.55s; en 0.21 + 0.29/word, first sound after
-    0.44s (in process 0.49 / 0.38, the worker adds ~0.06); generation at 0.33x."""
+    0.44s (in process 0.49 / 0.38, the worker adds ~0.06); generation at 0.33x.
+    es 0.12 + 0.35/word, first sound after 0.59s: 39 units of one bench.py run (en-es on the
+    English fixture, 2026-12-11) - fewer than the other two and never repeated."""
 
-    CAL = {"zh": (-0.14, 0.21, 0.55), "en": (0.21, 0.29, 0.44)}
+    CAL = {"zh": (-0.14, 0.21, 0.55), "en": (0.21, 0.29, 0.44), "es": (0.12, 0.35, 0.59)}
 
     def __init__(self, lang, first=None, rtf=0.33, max_tempo=1.3):
         self.lead, self.per_token, cal_first = self.CAL[lang]

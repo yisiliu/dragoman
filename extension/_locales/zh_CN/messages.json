@@ -1,0 +1,69 @@
+{
+  "extName": {
+    "message": "Dragoman 同传"
+  },
+  "extDescription": {
+    "message": "把当前标签页的语音送进本机的 dragoman serve，在页面里播放同传译音并显示字幕。"
+  },
+  "actionTitle": {
+    "message": "同传这个标签页"
+  },
+  "direction": {
+    "message": "方向"
+  },
+  "original": {
+    "message": "原声"
+  },
+  "modeDuck": {
+    "message": "压低（15%）"
+  },
+  "modeSplit": {
+    "message": "左耳原声 / 右耳译音"
+  },
+  "modeMute": {
+    "message": "静音"
+  },
+  "voices": {
+    "message": "译音音色"
+  },
+  "voicesPool": {
+    "message": "按讲者性别选预设音色"
+  },
+  "voicesSpeaker": {
+    "message": "讲者本人的声音（克隆）"
+  },
+  "voicesFixed": {
+    "message": "固定一个音色"
+  },
+  "server": {
+    "message": "服务地址"
+  },
+  "start": {
+    "message": "同传这个标签页"
+  },
+  "stop": {
+    "message": "停止"
+  },
+  "connecting": {
+    "message": "正在加载模型（3–12 秒）…"
+  },
+  "running": {
+    "message": "同传中"
+  },
+  "cannotCapture": {
+    "message": "这个页面抓不了声音：$ARG$",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  },
+  "cannotConnect": {
+    "message": "连不上 $ARG$，先在终端运行 dragoman serve",
+    "placeholders": {
+      "arg": {
+        "content": "$1"
+      }
+    }
+  }
+}

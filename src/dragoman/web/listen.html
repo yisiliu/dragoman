@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>同声传译</title>
+<title>Dragoman</title>
 <style>
   :root { color-scheme: light dark; --fg: #111; --dim: #6b7280; --bg: #fafafa; --card: #fff; --line: #e5e7eb; --accent: #2563eb; }
   @media (prefers-color-scheme: dark) { :root { --fg: #f3f4f6; --dim: #9ca3af; --bg: #0b0c0f; --card: #15171c; --line: #262a33; --accent: #60a5fa; } }
@@ -31,19 +31,19 @@
 </style>
 </head>
 <body>
-<header><h1>同声传译</h1><span id="status">未连接</span></header>
+<header><h1 data-t="title">同声传译</h1><span id="status"></span></header>
 <main>
-  <section id="interp"><h2>译文</h2><div id="interpText"></div></section>
-  <section id="source"><h2>原文</h2><div><span id="sourceDone"></span><span id="sourceNow" class="now"></span></div></section>
+  <section id="interp"><h2 data-t="interp">译文</h2><div id="interpText"></div></section>
+  <section id="source"><h2 data-t="source">原文</h2><div><span id="sourceDone"></span><span id="sourceNow" class="now"></span></div></section>
 </main>
 <footer>
-  <button id="start">开始收听</button>
+  <button id="start" data-t="start">开始收听</button>
   <div id="channels">
-    <button data-ch="interp" class="on">听译音</button>
-    <button data-ch="source">听原声</button>
-    <button data-ch="none">只看字幕</button>
+    <button data-ch="interp" class="on" data-t="chInterp">听译音</button>
+    <button data-ch="source" data-t="chSource">听原声</button>
+    <button data-ch="none" data-t="chNone">只看字幕</button>
   </div>
-  <p id="hint">请戴耳机。锁屏后声音可能中断，收听时请保持屏幕常亮。</p>
+  <p id="hint" data-t="hint">请戴耳机。锁屏后声音可能中断，收听时请保持屏幕常亮。</p>
 </footer>
 <script>
 "use strict";
@@ -56,6 +56,22 @@ for (let i = 0; i < 256; i++) {
   MU[i] = (u & 0x80 ? -mag : mag) / 32768;
 }
 const $ = (id) => document.getElementById(id);
+// the page speaks the browser's language: Chinese, or English for everyone else
+const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
+  title: "同声传译", interp: "译文", source: "原文", start: "开始收听", chInterp: "听译音", chSource: "听原声",
+  chNone: "只看字幕", hint: "请戴耳机。锁屏后声音可能中断，收听时请保持屏幕常亮。",
+  idle: "未连接", connecting: "连接中…", down: "已断开，正在重连…", denied: "口令不对：请用主持人给的完整网址打开",
+  stopped: "同传已停止",
+} : {
+  title: "Live interpretation", interp: "Interpretation", source: "Original", start: "Start listening",
+  chInterp: "Interpretation", chSource: "Original sound", chNone: "Subtitles only",
+  hint: "Use headphones. Sound may stop when the screen locks: keep it on while listening.",
+  idle: "Not connected", connecting: "Connecting…", down: "Disconnected, reconnecting…",
+  denied: "Wrong key: open the full address the host gave you", stopped: "The interpretation has stopped",
+};
+document.documentElement.lang = T.title === "同声传译" ? "zh-CN" : "en";
+for (const el of document.querySelectorAll("[data-t]")) el.textContent = T[el.dataset.t];
+const KEY = new URLSearchParams(location.search).get("key");   // set when the host asked for one (--key)
 let ctx = null, ws = null, channel = "interp", rates = { interp: 24000, source: 16000 };
 let next = 0, last = 0, retry = 1000;
 
@@ -98,8 +114,9 @@ function show(ev) {
 }
 
 function connect() {
-  setStatus("连接中…");
-  ws = new WebSocket(`ws://${location.host}/listen?ch=${ctx ? channel : "none"}`);   // no audio is sent before the tap
+  setStatus(T.connecting);
+  ws = new WebSocket(`ws://${location.host}/listen?ch=${ctx ? channel : "none"}`
+                     + (KEY ? `&key=${encodeURIComponent(KEY)}` : ""));   // no audio is sent before the tap
   ws.binaryType = "arraybuffer";
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return play(new Uint8Array(e.data));
@@ -107,12 +124,14 @@ function connect() {
     if (ev.kind === "hello") {
       rates = ev.rates;
       retry = 1000;
-      setStatus(ev.direction === "en" ? "英 → 中" : "中 → 英", "live");
+      setStatus(`${ev.direction} → ${ev.target}`.toUpperCase(), "live");
       if (!interpText) ev.recent.forEach(show);
-    } else show(ev);
+    } else if (ev.kind === "error") setStatus(T.stopped, "down");
+    else show(ev);
   };
-  ws.onclose = () => {
-    setStatus("已断开，正在重连…", "down");
+  ws.onclose = (e) => {
+    if (e.code === 1008) return setStatus(T.denied, "down");   // refused: retrying would not help
+    setStatus(T.down, "down");
     setTimeout(connect, retry);
     retry = Math.min(retry * 2, 8000);
   };
@@ -135,6 +154,7 @@ for (const b of document.querySelectorAll("#channels button")) {
   };
 }
 document.addEventListener("visibilitychange", () => { if (ctx && !document.hidden) ctx.resume(); });
+setStatus(T.idle);
 connect();   // subtitles need no tap; sound starts with the button
 </script>
 </body>

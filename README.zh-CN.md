@@ -4,7 +4,7 @@
 
 *Dragoman（通译官）是奥斯曼帝国宫廷和各国驻奥斯曼使馆里的口译官。*
 
-在 Apple Silicon 上**完全本地运行**的中英**同声传译**：讲者还在说，译文就用克隆或预置的声音说出来。所有模型都在本机推理，不连任何云服务。
+在 Apple Silicon 上**完全本地运行**的**同声传译**：中 ↔ 英为主，西班牙语是第一个新增语种（英 ↔ 西、中 ↔ 西，测得少得多，见下）。讲者还在说，译文就用克隆或预置的声音说出来。所有模型都在本机推理，不连任何云服务。
 
 ```
 音频 → VAD + 流式 ASR → LocalAgreement 策略 → 翻译（Hy-MT2）→ 克隆音色 TTS → 音频
@@ -24,6 +24,8 @@
 
 - **术语表**（`--glossary terms.tsv`）：固定术语的译法；实时模式下还会让识别偏向这些术语。
 - **音色**：按讲者性别配音色、克隆讲者本人，或克隆你提供的参考音。
+- **同传进行中**：丢掉还没播出的译音（`dragoman live` 里按回车，或经 WebSocket 发 `CANCEL`），或不重启切换方向。
+- **界面语言**：命令行、听众网页、扩展都有中英文，跟随系统（`DRAGOMAN_LANG=zh|en` 指定）。
 
 ## 现状
 
@@ -38,9 +40,10 @@
   - 完整的流式系统加真实识别，是 75–81 分。
   - 瓶颈在识别（尤其专有名词），不在翻译。
 - **还没做到**：
-  - 没有回声消除，**必须戴耳机**。外放的声音被麦克风收进去，系统会把自己的译音再翻一遍。
+  - **请戴耳机。** 外放的声音被麦克风收进去，系统会把自己的译音再翻一遍。`dragoman live --aec` 是实验性的回声消除，只在仿真里验证过（回声和讲者一样响时，识别错词率 65% → 21%；没有回声时 17%），没有在真实的扬声器和麦克风上试过。
   - 真人讲话的录音测过，但没在真人现场讲话、真麦克风、真扬声器的实时环境里验证过。
-  - `dragoman broadcast` 没在手机和真实 Wi-Fi 上试过。它没有认证，只在可信的网络里用。
+  - `dragoman broadcast` 没在手机和真实 Wi-Fi 上试过。`--key` 能挡住没有网址的人，但口令是明文传的，只在可信的网络里用。
+  - 西班牙语每个方向只在 30 句朗读语音上量过，它的音色没有人听过。
 
 ## 环境要求
 
@@ -54,7 +57,8 @@
   - `HF_ENDPOINT=https://hf-mirror.com` 可以换成 Hugging Face 镜像。
   - CustomVoice TTS（4.5 GB）只用来重新生成测试录音，加 `--dev` 才下载。
   - 每个模型的来源、放在哪个目录、许可证，见 `docs/DEVELOPMENT.md` §5。其中 Nemotron 和 Confucius4-R2T2 不是开源许可证（见下面的"许可证"）。
-  - 默认目录是 `~/Workspace/models/dragoman/`，设 `DRAGOMAN_MODELS` 可以换位置。
+  - 西班牙语要多下一个识别模型（475 MB）：`dragoman setup --lang es`。
+  - 放在 `DRAGOMAN_MODELS` 指定的目录；没设时，已有 `~/Workspace/models/dragoman/` 就用它，否则是 `~/Library/Application Support/Dragoman/models`。
 
 ## 快速开始
 
@@ -69,13 +73,13 @@ dragoman file talk.m4a --direction zh            # 中文文件 → 英文译音
 dragoman broadcast --direction en --list-devices # 再加 --input-device N；终端会打印给听众的网址
 ```
 
-`--direction` 填的是**源语言**。
+`--direction` 填的是**源语言**；`en` 是 `en-zh` 的简写，`zh` 是 `zh-en` 的简写。其他语言对写全：`en-es`、`es-en`、`zh-es`、`es-zh`。
 
 ### 让编程 agent 代装
 
 上面的步骤都不需要交互输入，可以交给 agent（Claude Code、Codex 之类）去做。可以直接用这段提示词：
 
-> 克隆 https://github.com/yisiliu/dragoman ，按 README 的"快速开始"安装。没有 `ffmpeg` 就用 Homebrew 装。`dragoman setup` 放到后台跑（要下载 27 GB；中断了就再跑一次，会续传），然后跑 `dragoman check`，把还标着 ✗ 的项修好，直到它输出"就绪"。
+> 克隆 https://github.com/yisiliu/dragoman ，按 README 的"快速开始"安装。没有 `ffmpeg` 就用 Homebrew 装。`dragoman setup` 放到后台跑（要下载 27 GB；中断了就再跑一次，会续传），然后跑 `dragoman check`，把还标着 ✗ 的项修好，直到它输出"就绪"（英文系统上是 "Ready"）。
 
 `dragoman live` 需要人来跑：它要用麦克风，第一次运行时 macOS 会弹出麦克风授权。
 
@@ -108,11 +112,11 @@ node --test extension/test/pcm.test.js
 
 | 许可证 | 组件 |
 |---|---|
-| Apache-2.0 | Hy-MT2（翻译）、Qwen3-TTS（语音合成）、X-ASR（中文识别）。X-ASR 流式文件所在的作者仓库，许可证未核实 |
+| Apache-2.0 | Hy-MT2（翻译）、Qwen3-TTS（语音合成）、X-ASR（中文识别）、CAM++ 声纹模型（讲者跟踪用） |
 | NVIDIA Open Model License | Nemotron（英文识别） |
+| OpenMDW-1.1 | Nemotron-3.5 多语版（西班牙语识别，可选） |
 | 网易有道模型使用许可协议，非 OSI 许可 | Confucius4-R2T2（离线识别，只有 `dragoman file` 用） |
 | MIT | silero-vad、llama.cpp |
-| 未核实 | CAM++ 声纹模型（讲者跟踪用） |
 
 `bench/fixtures/` 和 `src/dragoman/assets/` 里的音频由 Qwen3-TTS CustomVoice 的预置音色合成（Apache-2.0），音色池那几段合成后又做了变速。没有任何真人录音。
 

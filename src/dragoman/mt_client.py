@@ -12,6 +12,7 @@ import time
 import urllib.request
 
 from dragoman.glossary import acronyms, present
+from dragoman.langs import LANGS, pair, spaced
 
 INTERP_SYS = {
     "zh": ("你是资深同声传译（中→英），做实时口译的'是否开口'决策。\n"
@@ -98,7 +99,6 @@ PREFIX_RULE = {
 # documented default form, and the "background information" form used to pass the preceding
 # sentences as context. Only the 30B-A3B handles the latter: the 1.8B translated the whole
 # template, background included, in 29 of 30 FLEURS utterances.
-HYMT_LANG = {"zh": ("English", "英语"), "en": ("Chinese", "中文")}
 HYMT_CONTEXT = ("[Background Information]\n{ctx}\n\nPlease translate the following text into {lang}, taking "
                 "the provided background information into consideration.\n\n[Source Text]\n{src}")
 HYMT_PLAIN = ("Translate the following text into {lang}. Note that you should only output the translated "
@@ -110,12 +110,12 @@ HYMT_TERMS = ("Reference the following translations:\n{pairs}\n\nTranslate the f
               "Note that you must ONLY output the translated result without any additional explanation:\n\n{src}")
 
 
-def unfinished(source, direction):
-    """Mark a source prefix as unfinished. A translation-only model cannot be told "this is
+def unfinished(source, lang):
+    """Mark a source prefix (written in `lang`) as unfinished. A translation-only model cannot be told "this is
     a prefix": given 'including symbolic and neural methods for the generation' it invents a
     predicate, and does so identically on consecutive calls, so LocalAgreement speaks it.
     With a trailing ellipsis it stops where the source stops."""
-    return source + (" ..." if direction == "en" else "……")
+    return source + (" ..." if spaced(lang) else "……")
 
 
 def join_prefill(committed, out):
@@ -172,10 +172,11 @@ class MtClient:
     def translate_prefix(self, direction, H, Y, source, committed, final, max_tokens=24):
         """Full-target hypothesis for a (possibly unfinished) source, forced to start with
         `committed` (assistant prefill) so already-spoken words are never retracted."""
+        p = pair(direction)
         if self.style == "hymt":
-            lang = HYMT_LANG[direction][0]
-            src = source if final else unfinished(source, direction)
-            terms = present(self.glossary, source, direction) if self.glossary else []
+            lang = LANGS[p.target].name   # the model card: full language names, in the prompt's language
+            src = source if final else unfinished(source, p.source)
+            terms = present(self.glossary, source, p.source) if self.glossary else []
             if self.keep_acronyms:
                 listed = {s for s, _ in self.glossary}
                 terms += [(a, a) for a in acronyms(source) if a not in listed]
@@ -183,7 +184,7 @@ class MtClient:
             pairs = "\n".join(f"{s} translates to {t}" for s, t in terms)
             messages = [{"role": "user", "content": template.format(ctx=H[-240:], lang=lang, src=src, pairs=pairs)}]
         else:
-            system = PREFIX_SYS[direction].format(rule=PREFIX_RULE[(direction, final)])
+            system = PREFIX_SYS[p.source].format(rule=PREFIX_RULE[(p.source, final)])   # zh <-> en only
             context = f"CONTEXT: {H[-160:]} => {Y[-100:]}\n" if H else ""
             messages = [{"role": "system", "content": system},
                         {"role": "user", "content": f"{context}SRC: {source}"}]

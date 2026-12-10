@@ -9,12 +9,14 @@ chrF (Popovic 2015): character n-gram F2, n=1..6, no external dependency.
 import re
 from collections import Counter
 
+from dragoman.langs import spaced
+
 _PUNCT = re.compile(r"[\s，。！？、；：,.!?;:\"'“”‘’（）()\[\]《》\-—…·]+")
 
 
 def tokens(text, lang):
     """Latency is counted in characters for zh and in words for en."""
-    return list(_PUNCT.sub("", text)) if lang == "zh" else text.split()
+    return text.split() if spaced(lang) else list(_PUNCT.sub("", text))
 
 
 def laal(delays, src_dur, ref_len):

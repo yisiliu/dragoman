@@ -14,6 +14,7 @@ import random
 import re
 
 import simbench
+from dragoman.langs import pair
 
 _CN = "零一二三四五六七八九"
 _EN = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen "
@@ -93,7 +94,7 @@ def prep(direction, n, seed):
 
 def score(direction, run, show=False):
     man = {x["id"]: x for x in json.load(open(f"{simbench.DATA}/{direction}_num.json"))}
-    tgt = "zh" if direction == "en" else "en"
+    tgt = pair(direction).target
     hit = tot = bad = 0
     for r in json.load(open(run)):
         want = wanted(man[r["id"]]["src_raw"])

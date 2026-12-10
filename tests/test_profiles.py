@@ -27,6 +27,14 @@ class ProfileTest(unittest.TestCase):
             self.assertEqual(p["min_growth"], 10)
             self.assertTrue(profile("offline", "en")["asr_dir"].endswith("r2t2-8bit"))
 
+    def test_the_bench_pipeline_takes_every_product_key_and_no_defaults_of_its_own(self):
+        from dragoman.config import product
+        import benchpath  # noqa: F401
+        from pipeline import LEGACY_SENTENCE, run_pipeline
+        self.assertEqual(set(LEGACY_SENTENCE), set(product("en")))
+        with self.assertRaises(TypeError):
+            run_pipeline("x.wav", "en", "tts", "o.wav", "log", holdbak=1)
+
     def test_bench_pipeline_and_live_profile_name_the_same_asr_models(self):
         from dragoman import config
         for d in ("en", "zh"):

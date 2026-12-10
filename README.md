@@ -4,7 +4,7 @@
 
 *A dragoman was an interpreter at the Ottoman court and the embassies that dealt with it.*
 
-Fully local Chinese ↔ English **simultaneous speech interpretation** for Apple Silicon. Speech goes in and the interpretation comes out as speech, in a cloned or preset voice, while the speaker is still talking. Every model runs on the machine; nothing is sent to a cloud service.
+Fully local **simultaneous speech interpretation** for Apple Silicon: Chinese ↔ English, and Spanish as the first added language (English ↔ Spanish, Chinese ↔ Spanish; measured far less, see below). Speech goes in and the interpretation comes out as speech, in a cloned or preset voice, while the speaker is still talking. Every model runs on the machine; nothing is sent to a cloud service.
 
 ```
 audio → VAD + streaming ASR → LocalAgreement policy → translation (Hy-MT2) → voice-clone TTS → audio
@@ -24,6 +24,8 @@ Optional features:
 
 - **Glossary** (`--glossary terms.tsv`): fixes how your terms are translated. In the live modes it also biases recognition towards them.
 - **Voices**: a voice matched to the speaker's gender, a clone of the speaker, or a clone of a reference clip you supply.
+- **While it runs**: drop what has not been played yet (Enter in `dragoman live`, `CANCEL` over the socket), or switch direction without restarting.
+- **Interface language**: the command line, the listener page and the extension are in English or Chinese, following the system (`DRAGOMAN_LANG=en|zh` overrides).
 
 ## Where it stands
 
@@ -38,9 +40,10 @@ All numbers below were measured on one M3 Max (128 GB), plugged in. `docs/TECH-S
   - The full streaming system with real ASR scores 75–81.
   - Recognition (especially proper nouns) is the bottleneck, not translation.
 - **Not done yet:**
-  - There is no echo cancellation: **wear headphones**. A loudspeaker feeding the microphone gets its own output re-interpreted.
+  - **Wear headphones.** A loudspeaker feeding the microphone gets its own output re-interpreted. `dragoman live --aec` is an experimental echo canceller that has only been verified in simulation (recognition errors 65% → 21% with an echo as loud as the speaker; 17% with no echo), never on a real loudspeaker and microphone.
   - It has been tested on recordings of real speakers, but not live, with a real microphone and loudspeaker.
-  - `dragoman broadcast` has not been tried on phones or real Wi-Fi. It has no authentication, so use it only on a trusted network.
+  - `dragoman broadcast` has not been tried on phones or real Wi-Fi. `--key` keeps people without the address out, but the key travels in clear text: use it on a trusted network.
+  - Spanish has been measured on 30 read sentences per direction only, and nobody has listened to its voices.
 
 ## Requirements
 
@@ -54,9 +57,10 @@ All numbers below were measured on one M3 Max (128 GB), plugged in. `docs/TECH-S
   - `HF_ENDPOINT=https://hf-mirror.com` selects a Hugging Face mirror.
   - The CustomVoice TTS (4.5 GB) is only used to regenerate the test recordings; add `--dev` to get it.
   - The table in `docs/DEVELOPMENT.md` §5 lists where each model comes from, the folder it goes in, and its licence. Two are not under an open-source licence: Nemotron and Confucius4-R2T2 (see Licence below).
-  - The default folder is `~/Workspace/models/dragoman/`; set `DRAGOMAN_MODELS` to use another.
+  - Spanish needs one more recognizer (475 MB): `dragoman setup --lang es`.
+  - They go to the folder named by `DRAGOMAN_MODELS`; without it, to `~/Workspace/models/dragoman/` if that exists, else to `~/Library/Application Support/Dragoman/models`.
 
-The command-line output and all documentation except this page are in Chinese.
+The documentation other than this page, `CONTRIBUTING.md` and `ROADMAP.md` is in Chinese.
 
 ## Quick start
 
@@ -71,13 +75,13 @@ dragoman file talk.m4a --direction zh            # Chinese file → English inte
 dragoman broadcast --direction en --list-devices # then: --input-device N; prints the URL for listeners
 ```
 
-`--direction` names the **source** language.
+`--direction` names the **source** language; `en` is short for `en-zh` and `zh` for `zh-en`. The other pairs are written out: `en-es`, `es-en`, `zh-es`, `es-zh`.
 
 ### Installing with a coding agent
 
 The steps above need no interactive input, so an agent (Claude Code, Codex and the like) can run them. A prompt that works:
 
-> Clone https://github.com/yisiliu/dragoman and install it by following "Quick start" in its README. Install `ffmpeg` with Homebrew if it is missing. Run `dragoman setup` in the background (it downloads 27 GB; if it stops, run it again and it resumes), then run `dragoman check` and fix whatever it still marks ✗ until it prints 就绪.
+> Clone https://github.com/yisiliu/dragoman and install it by following "Quick start" in its README. Install `ffmpeg` with Homebrew if it is missing. Run `dragoman setup` in the background (it downloads 27 GB; if it stops, run it again and it resumes), then run `dragoman check` and fix whatever it still marks ✗ until it prints "Ready" (就绪 on a Chinese system).
 
 `dragoman live` needs a person: it uses the microphone, and macOS asks for microphone permission the first time.
 
@@ -112,11 +116,11 @@ The models and tools are not part of this repository; each is used under its own
 
 | Licence | Components |
 |---|---|
-| Apache-2.0 | Hy-MT2 (translation), Qwen3-TTS (speech), X-ASR (Chinese ASR). For X-ASR, the licence of the author's repository holding the streaming files has not been checked |
+| Apache-2.0 | Hy-MT2 (translation), Qwen3-TTS (speech), X-ASR (Chinese ASR), CAM++ (speaker model, used for speaker tracking) |
 | NVIDIA Open Model License | Nemotron (English ASR) |
+| OpenMDW-1.1 | Nemotron-3.5 multilingual (Spanish ASR, optional) |
 | NetEase Youdao Model Use License Agreement, not an OSI licence | Confucius4-R2T2 (offline ASR, `dragoman file` only) |
 | MIT | silero-vad, llama.cpp |
-| Not verified | CAM++ speaker model, used for speaker tracking |
 
 The audio in `bench/fixtures/` and `src/dragoman/assets/` was synthesised with the preset voices of Qwen3-TTS CustomVoice (Apache-2.0); the voice-pool clips were then time-stretched. None of it is a recording of a real person.
 

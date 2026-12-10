@@ -1,30 +1,98 @@
-"""Start the llama-server that serves the configured MT model, unless it is already up."""
+"""Start the llama-server that serves the configured MT model, unless it is already up.
+
+The server is left running when dragoman exits, on purpose: loading the model takes ~20 s, and
+the next session (or a benchmark replay) then starts at once. `dragoman stop` ends it; its pid is
+recorded in PID_FILE so that only a server started here is ever signalled.
+"""
+import json
+import os
+import signal
 import subprocess
 import time
 import urllib.request
 
-from dragoman.config import LLAMA_SERVER, MT_MODEL, MT_PORT, MT_URL
+from dragoman.i18n import t
+from dragoman.config import LLAMA_SERVER, MT_MODEL, MT_PORT
+
+LOG_FILE = "/tmp/dragoman-mt.log"
+PID_FILE = "/tmp/dragoman-mt.pid"
 
 
-def alive():
+def serving(port=MT_PORT):
+    """The model path the server on `port` reports ("" if it names none), or None when nothing
+    answers there."""
     try:
-        urllib.request.urlopen(MT_URL + "/health", timeout=2)
-        return True
-    except OSError:
-        return False
-
-
-def ensure():
-    """Returns the Popen handle if this call started the server, else None."""
-    if alive():
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=2) as r:
+            data = json.load(r).get("data") or [{}]
+            return str(data[0].get("id") or "")
+    except (OSError, ValueError):
         return None
-    log = open("/tmp/dragoman-mt.log", "w")
-    proc = subprocess.Popen([LLAMA_SERVER, "-m", MT_MODEL, "-ngl", "99", "-c", "4096", "-np", "1",
-                             "--host", "127.0.0.1", "--port", str(MT_PORT), "--temp", "0"],
-                            stdout=log, stderr=subprocess.STDOUT)
+
+
+def verdict(served, model):
+    """"ok": the port serves `model`; "start": nothing is there; "wrong": something else is.
+    Another model on the port used to be accepted as it was, and every translation then came
+    from a model that does not know the prompt template."""
+    if served is None:
+        return "start"
+    return "ok" if os.path.basename(served) == os.path.basename(model) else "wrong"
+
+
+def alive(port=MT_PORT, model=MT_MODEL):
+    return verdict(serving(port), model) == "ok"
+
+
+def ensure(port=MT_PORT, model=MT_MODEL, serving=serving, log=print):
+    """Returns the Popen handle if this call started the server, else None."""
+    state = verdict(served := serving(port), model)
+    if state == "ok":
+        return None
+    if state == "wrong":
+        raise RuntimeError(f"port {port} is taken by a server running {served or 'an unnamed model'}, not "
+                           f"{model}. Stop it, or set DRAGOMAN_MT_PORT to a free port.")
+    with open(LOG_FILE, "w") as out:
+        proc = subprocess.Popen([LLAMA_SERVER, "-m", model, "-ngl", "99", "-c", "4096", "-np", "1",
+                                 "--host", "127.0.0.1", "--port", str(port), "--temp", "0"],
+                                stdout=out, stderr=subprocess.STDOUT)
+    with open(PID_FILE, "w") as f:
+        f.write(str(proc.pid))
     for _ in range(120):
-        if alive():
+        if verdict(serving(port), model) == "ok":
+            log(t(f">>> 翻译 server 已在 :{port} 启动（pid {proc.pid}）；dragoman 退出后它留在后台，`dragoman stop` 关掉",
+                  f">>> translation server started on :{port} (pid {proc.pid}); it keeps running after dragoman "
+                  "exits - `dragoman stop` ends it"))
             return proc
+        if proc.poll() is not None:
+            break
         time.sleep(1)
     proc.terminate()
-    raise RuntimeError("llama-server did not start; see /tmp/dragoman-mt.log")
+    raise RuntimeError(f"llama-server did not start; see {LOG_FILE}")
+
+
+def _read_pid():
+    try:
+        with open(PID_FILE) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _command_of(pid):
+    out = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True)
+    return out.stdout.strip()
+
+
+def _kill(pid):
+    os.kill(pid, signal.SIGTERM)
+
+
+def stop(read_pid=_read_pid, command_of=_command_of, kill=_kill):
+    """Stop the server this module started. -> "stopped" | "none" (no record) | "not-ours" (the
+    recorded pid is no llama-server any more: it exited and the number was reused)."""
+    pid = read_pid()
+    if pid is None:
+        return "none"
+    if "llama-server" not in command_of(pid):
+        return "not-ours"
+    kill(pid)
+    return "stopped"

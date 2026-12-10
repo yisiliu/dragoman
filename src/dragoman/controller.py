@@ -14,6 +14,8 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
+from dragoman.langs import spaced
+
 _PUNCT = re.compile(r"[\s，。！？、；：,.!?;:\"'“”‘’（）()\-—…·]+")
 # where a clause has closed: just after punctuation, or just before a zh connective
 # (streaming zh ASR emits no punctuation)
@@ -49,7 +51,7 @@ class Interpreter:
         return self.src_all[self.expr_pos:].strip()
 
     def add_commit(self, text, src_start=None, src_end=None):
-        if self.direction == "en" and self.src_all and not self.src_all.endswith(" "):
+        if spaced(self.direction) and self.src_all and not self.src_all.endswith(" "):
             self.src_all += " "
         start = len(self.src_all)
         self.src_all += text
@@ -106,7 +108,7 @@ class Interpreter:
         if consumed_end <= 0 or consumed_end >= len(S):
             return len(S)  # no usable cut point: consume all, never stall
         c = consumed_end
-        if self.direction == "en":
+        if spaced(self.direction):
             while c > 0 and not S[c - 1].isspace() and not S[c].isspace():
                 c -= 1
         return c or len(S)

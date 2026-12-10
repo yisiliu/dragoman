@@ -1,0 +1,28 @@
+name: Bug / 缺陷
+description: Something does not work as the manual says / 行为和手册写的不一样
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened / 现象
+      description: The command you ran, what you expected, what you got. / 运行的命令、预期、实际。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Output of `dragoman check`
+      render: text
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Machine / 机器
+      description: Chip and memory, macOS version; on battery or plugged in. / 芯片、内存、macOS 版本；电池还是插电。
+      placeholder: M3 Max 64 GB, macOS 15.5, plugged in
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Logs / 日志
+      description: The terminal output; for translation problems also the end of /tmp/dragoman-mt.log. Do not attach recordings of other people's voices. / 终端输出；翻译相关的问题附 /tmp/dragoman-mt.log 末尾。不要上传别人的录音。
+      render: text

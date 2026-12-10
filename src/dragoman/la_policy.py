@@ -11,14 +11,16 @@ in the tail.
 import re
 
 from dragoman.controller import Utterance
+from dragoman.langs import pair, spaced
 
 
 class LocalAgreement:
     def __init__(self, mt, direction, holdback=2, min_growth=0):
         self.mt = mt
         self.min_growth = min_growth  # source characters that must arrive before MT is asked again
-        self.direction = direction
-        self.target_is_en = direction == "zh"
+        self.direction = pair(direction)
+        self.source_spaced = spaced(self.direction.source)   # the two families of rules below:
+        self.target_spaced = spaced(self.direction.target)   # space-separated words, or characters
         self.holdback = holdback
         self.history_src = ""   # H: finished utterances
         self.spoken = ""        # Y: everything spoken so far
@@ -41,6 +43,10 @@ class LocalAgreement:
         means the recognizer ended that utterance (the next one starts from scratch)."""
         text = self._clean(text)
         self.last_text = text
+        # punctuation at the start of a sentence closes the one before: the recognizer prints the
+        # full stop once the next sentence begins, and the idle rule may have closed it by then
+        while self.offset < len(text) and text[self.offset] in self._LEADING:
+            self.offset += 1
         spoken = []
         while True:  # sentences that closed inside the source: speak each in full, in order
             end = self._first_sentence_end(text[self.offset:])
@@ -59,16 +65,22 @@ class LocalAgreement:
         raw = "".join(u.raw for u in spoken)
         return Utterance(raw.strip(), spoken[0].src_start, now, raw=raw)
 
+    def skip(self):
+        """Give up on what was heard so far: the next update translates only what follows it."""
+        self.offset = len(self.last_text)
+        self._reset_sentence()
+
     def idle(self, now):
         """The speaker went quiet: say whatever is still unspoken."""
         if not self.last_source:
             return None
         return self._advance(self.last_source, now, True, len(self.last_text))
 
-    _SENTENCE_END = {"en": re.compile(r"(?<!\d)[.?!][\"')]?\s+(?=[A-Z])"), "zh": re.compile(r"[。？！]")}
+    # by whether the source is written with spaces
+    _SENTENCE_END = {True: re.compile(r"(?<!\d)[.?!][\"')]?\s+(?=[A-ZÁÉÍÓÚÑÜ¿¡])"), False: re.compile(r"[。？！]")}
 
     def _first_sentence_end(self, rest):
-        m = self._SENTENCE_END[self.direction].search(rest, 8)
+        m = self._SENTENCE_END[self.source_spaced].search(rest, 8)
         return m.end() if m and rest[m.end():].strip() else None
 
     @staticmethod
@@ -77,7 +89,9 @@ class LocalAgreement:
         emits the full stop once the next sentence starts) and the spaces some recognizers
         put after Chinese punctuation."""
         text = re.sub(r"([，。？！；：、])\s+", r"\1", text)
-        return text.lstrip("，。？！；：、,.?!;: ")
+        return text.lstrip(LocalAgreement._LEADING)
+
+    _LEADING = "，。？！；：、,.?!;: "
 
     def _advance(self, source, now, close, consumed):
         close = close or self._sentence_closed(source)
@@ -111,7 +125,7 @@ class LocalAgreement:
     def _sentence_closed(self, source):
         if len(source) < 8:
             return False
-        if self.target_is_en:
+        if not self.source_spaced:
             return source[-1] in "。？！"
         return source[-1] in ".?!" and not source[-2].isdigit()
 
@@ -119,7 +133,7 @@ class LocalAgreement:
         # keep the increment exactly as it sits in the hypothesis: "2." + "8 million" and
         # "afternoon" + ", colleagues" must join without a space, "and" + " Turkish" with one
         raw = new if self.spoken and not self.committed_fresh else new.lstrip()
-        if self.committed_fresh and self.spoken and self.target_is_en:
+        if self.committed_fresh and self.spoken and self.target_spaced:
             raw = " " + raw
         self.committed_fresh = False
         self.spoken += raw
@@ -137,7 +151,7 @@ class LocalAgreement:
             n += 1
         agreed = "".join(tb[:n])
         # `whole`, not `tb`: the unit that continues the word may be the held-back one ("201" + "7")
-        if self.target_is_en and n < len(whole) and not whole[n][:1].isspace():
+        if self.target_spaced and n < len(whole) and not whole[n][:1].isspace():
             agreed = agreed[:agreed.rfind(" ") + 1]  # the next unit continues this word
         agreed = agreed.rstrip()
         if not b.startswith(agreed):  # pieces that split a character do not re-join cleanly
@@ -150,7 +164,7 @@ class LocalAgreement:
         continue with 困的), else characters (zh) / space-led words (en)."""
         if hasattr(self.mt, "pieces"):
             return self.mt.pieces(text)
-        if not self.target_is_en:
+        if not self.target_spaced:
             return list(text)
         words = text.split(" ")
         return words[:1] + [" " + w for w in words[1:]]
@@ -207,7 +221,7 @@ class SpeechChunker:
         return [unit] if unit else []
 
     def _units(self, text):
-        return len(text.split()) if self.lang == "en" else len(text)
+        return len(text.split()) if spaced(self.lang) else len(text)
 
 
 def supersede(events):
@@ -231,7 +245,7 @@ class LaSession:
         punctuation when no more than `seconds` of audio are still to be heard; `queued()`
         tells how many seconds that is right now."""
         self.la = LocalAgreement(mt, direction, holdback=holdback, min_growth=min_growth)
-        self.chunker = SpeechChunker("zh" if direction == "en" else "en", *speak_units, eager_units=eager[0])
+        self.chunker = SpeechChunker(pair(direction).target, *speak_units, eager_units=eager[0])
         self.eager_within = eager[1]
         self.queued = queued
         self.idle_sec = idle_sec
@@ -248,6 +262,12 @@ class LaSession:
     def on_final(self, text, src):
         self.last_partial = None
         return self._units(self.la.update(text, src, final=True), src, closed=True)
+
+    def skip(self):
+        """Cancel: drop what is held for the next unit and what was heard of the current sentence."""
+        self.la.skip()
+        self.chunker.buf = ""
+        self.last_partial = self.unit_start = None
 
     def on_tick(self, src_now):
         if self.last_partial is None:

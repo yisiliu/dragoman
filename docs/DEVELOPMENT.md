@@ -121,7 +121,7 @@ llama-server -m <路径>/Qwen3.5-35B-A3B-Q5_K_M.gguf -ngl 99 -c 4096 \
   --host 127.0.0.1 --port 8089 --temp 0 -t 8
 ```
 
-**哪些基准只靠 `dragoman setup` 就能跑**：`bench.py`、`demo.py`（用仓库里的两段 fixtures）、`tts_bench.py`。`make_fixtures.py` / `make_voices.py` 还要 `dragoman setup --dev`。其余的要自己准备数据，都放在 `bench/bench-data/`（不入 git）：
+**哪些基准只靠 `dragoman setup` 就能跑**：`bench.py`、`demo.py`（用仓库里的两段 fixtures）、`tts_bench.py`。`make_fixtures.py` / `make_voices.py` 还要 `dragoman setup --dev`。其余的要数据，都放在 `bench/bench-data/`（不入 git）。FLEURS 和 ACL 60/60 的音频用 `$PY fetch_data.py fleurs en zh es` / `$PY fetch_data.py acl` 下载（`--list` 看会下什么）；其余的手动准备：
 
 | 脚本 | 要什么 | 从哪来 |
 |---|---|---|
@@ -134,18 +134,19 @@ llama-server -m <路径>/Qwen3.5-35B-A3B-Q5_K_M.gguf -ngl 99 -c 4096 \
 
 ## 5. 模型清单（换机器时照此重建）
 
-`dragoman setup` 按这张表下载（清单在 `src/dragoman/setup_models.py`：每个 HF 文件钉在一个提交上并带大小；加 `--dev` 才下预置音色 TTS；"回退 / A/B"那一行不下）。默认放在 `~/Workspace/models/dragoman/`，用环境变量 `DRAGOMAN_MODELS` 换到别处（`src/dragoman/config.py`）。模型不随本仓库分发，各自遵守自己的许可证（2026-12-10 按模型卡核对）。
+`dragoman setup` 按这张表下载（清单在 `src/dragoman/setup_models.py`：每个 HF 文件钉在一个提交上并带大小；加 `--dev` 才下预置音色 TTS；"回退 / A/B"那一行不下）。放在 `DRAGOMAN_MODELS` 指定的目录；没设时，已有 `~/Workspace/models/dragoman/` 就用它，否则是 `~/Library/Application Support/Dragoman/models`（`config.models_dir()`）。模型不随本仓库分发，各自遵守自己的许可证（2026-12-10 按模型卡核对）。
 
 | 用途 | 放在 | 来源 | 许可证 |
 |---|---|---|---|
 | 翻译 | `mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf`（17G）| HF `tencent/Hy-MT2-30B-A3B-GGUF` | Apache-2.0 |
 | llama.cpp（≥ b11064，brew 的 b8230 加载不了 30B）| `tools/llama-b11064/` | github.com/ggml-org/llama.cpp releases，`llama-b11064-bin-macos-arm64.tar.gz` | MIT |
 | 英文 ASR | `asr/nemotron-560ms/`（fp32）| HF `csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-2026-04-25` | NVIDIA Open Model License（上游 `nvidia/nemotron-speech-streaming-en-0.6b`；导出版本身没写许可证） |
-| 中文 ASR | `asr/x-asr-480ms/` | HF `GilgameshWind/X-ASR-zh-en` 的 `deployment/models/chunk-480ms-model/` | Apache-2.0（流式文件所在的作者 GitHub 仓库未核实） |
+| 中文 ASR | `asr/x-asr-480ms/` | HF `GilgameshWind/X-ASR-zh-en` 的 `deployment/models/chunk-480ms-model/` | Apache-2.0（2026-12-11 核对：模型卡写明"This model"为 Apache-2.0；HF 仓库里没有单独的 LICENSE 文件）|
 | TTS（克隆）| `tts/` | HF `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | Apache-2.0 |
 | TTS（预置音色，只用于生成 fixtures）| `tts-cv/` | HF `mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16` | Apache-2.0 |
 | VAD | `vad/silero_vad.onnx` | sherpa-onnx releases | MIT（silero-vad） |
-| 声纹（讲者跟踪：默认的音色池模式要用；另有 `tts_bench.py`）| `spk/campplus_zh_en.onnx` | sherpa-onnx releases `speaker-recongition-models` 的 `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`（3D-Speaker 的 CAM++）| 未核实 |
+| 声纹（讲者跟踪：默认的音色池模式要用；另有 `tts_bench.py`）| `spk/campplus_zh_en.onnx` | sherpa-onnx releases `speaker-recongition-models` 的 `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`（3D-Speaker 的 CAM++）| Apache-2.0（2026-12-11 按 ModelScope 模型卡和 3D-Speaker 仓库核对）|
+| 西班牙语 ASR（可选，`dragoman setup --lang es`）| `asr/nemotron35-560ms/`（只有 int8）| sherpa-onnx releases `asr-models` 的 `sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-560ms-int8-2026-06-11.tar.bz2`（475 MB）| OpenMDW-1.1 |
 | 可选 ASR（更准，但要独占 GPU）| `asr/r2t2-8bit/` | HF `mlx-community/Confucius4-R2T2-8bit`；启用：`DRAGOMAN_ASR_DIR=$MODELS/asr/r2t2-8bit`，见 TECH-STACK；`dragoman file` 用它 | NetEase Youdao Model Use License Agreement（非 OSI 许可，按模型目录里的 LICENSE）|
 | 回退 / A/B | `mt/.../HY-MT2-7B-Q6_K.gguf`、`asr/nemotron`（1120ms）、流式 Paraformer | 见 TECH-STACK | — |
 
@@ -156,19 +157,35 @@ Python 环境：3.12，版本钉在 `pyproject.toml`（sherpa-onnx 2.0.3、mlx-a
 
 都在 `src/dragoman/config.py`：
 - `MT_MODEL`：换翻译模型。7B 慢一点、质量略低；1.8B 最快但会对没说完的句子编造内容，不要用。
-- `BY_DIRECTION`：`holdback`（每次假设末尾扣掉几个 token 不参与一致性比较，越大越稳越慢）、`idle_sec`（静默多久就把剩下的说完）、`speak_units`（一个合成单元的最小/最大长度；调大音色更稳、延迟更高）、`speak_eager`（(单元数, 秒)：待播音频不足这么多秒时，攒够这么多单元就先说，不等标点；`0,0` 关闭）。
+- `BY_SOURCE` / `BY_TARGET`（按听的语言 / 说的语言分开，`by_direction()` 合成一个方向的参数）：`holdback`（每次假设末尾扣掉几个 token 不参与一致性比较，越大越稳越慢）、`idle_sec`（静默多久就把剩下的说完）、`speak_units`（一个合成单元的最小/最大长度；调大音色更稳、延迟更高）、`speak_eager`（(单元数, 秒)：待播音频不足这么多秒时，攒够这么多单元就先说，不等标点；`0,0` 关闭）。
 - `PRODUCT["decision"]`：`la` 是产品策略。`local` / `mt` 是旧策略，只为 A/B 保留，走 :8089 的 Qwen。
 - 换英文 ASR 的分块：把 `config.py` 的 `LIVE_ASR["en"]` 指向 `nemotron-160ms`（快约 0.3–0.9s、译文更差）或 `nemotron`（1120ms），或启动时设 `DRAGOMAN_ASR_DIR`（`dragoman live / serve / broadcast` 和 `bench.py` 都认；2026-12-10 之前实时命令只套用了调参、没换模型）。
 - 临时换任何 ASR 做端到端 A/B：`DRAGOMAN_ASR_DIR=<模型目录> $PY bench.py ...`；R2T2 的专属参数在 `config.ASR_TUNING`。
 
 改完任何参数，用 §4 的基准量化前后差异再决定留不留。
 
+## 6b. 添加一种语言
+
+西班牙语是照这个清单加的（2026-12-11），每一步对应一处代码：
+
+1. **`src/dragoman/langs.py`**：在 `LANGS` 里加一行 `Lang(代码, 翻译模型认的英文语言名, spaced=词之间有没有空格, tts=Qwen3-TTS 的语言名)`，在 `PAIRS` 里加要支持的语言对。`tests/test_langs.py` 会检查表是自洽的。
+2. **识别模型**：`config.LIVE_ASR[代码]` 指向一个 sherpa-onnx 能流式加载、**自带标点**的模型（策略靠句末标点收句）。Nemotron-3.5 多语模型（`asr/nemotron35-560ms`）已经覆盖 de / fr / ja / ko 等，新语种多半只要把它登记进来；`asr_worker.BACKENDS[代码]` 选加载方式，语种通过 `stream.set_option("language", 代码)` 传给模型。同时在 `setup_models.py` 给下载项的 `langs` 加上这个代码。
+3. **翻译**：Hy-MT2 支持的语言直接可用（提示词里用的就是 `Lang.name`）。先用 `simbench.py run --policy oracle` 看金标准转写下的 chrF，确认模型真的会这个语种。
+4. **策略参数**：`config.BY_SOURCE[代码]`（听这个语言时：holdback、收句）和 `config.BY_TARGET[代码]`（说这个语言时：一个播报单元多长、语速上限）。从最像的已有语言抄起（带空格的抄英文，不带的抄中文），再用 simbench 调。
+5. **声音**：`bench/make_fixtures.py --ref 代码` 生成默认参考音，`bench/make_voices.py --lang 代码` 生成音色池的四条参考音并量出它们的语速（写进 `assets/voices/pace.json`）。两个脚本都会用识别模型**回听**生成的音频，念得不对就重来——预设音色念新语种时会偶尔出一段噪声（西语的 ryan 重试了 3 次）。`voices.TALKING_PACE[代码]` 是这个语种的正常语速（token/秒），从 FLEURS 量。
+6. **虚拟 TTS 的标定**：`playback.VirtualTts.CAL[代码]`（simbench 的语音级延迟靠它），用 `bench.py` 的一次真实运行来对。
+7. **量**：`fetch_data.py fleurs 代码` → `simbench.py prep / record / run`（两个方向）→ `bench.py`（积压门必须 PASS）→ 有评审模型的话 `judge.py`。数字写进 TECH-STACK。
+8. **界面**：`extension/popup.html` 的方向列表；MANUAL。
+
+没做、要记在已知局限里的：热词在新语种上是否有效、讲者性别阈值（165 Hz 是在中英上定的）、真人听感。
+
 ## 7. 故障排查
 
 | 现象 | 原因 / 处理 |
 |---|---|
 | 启动后一直 `⚠ 麦克风近乎静音` | 系统设置 → 声音 → 输入，检查设备和音量；仍不行 `sudo killall coreaudiod` |
-| 系统在翻译它自己说的话 | 没戴耳机。目前没有回声消除 |
+| 系统在翻译它自己说的话 | 没戴耳机。`--aec` 是实验性的回声消除（`src/dragoman/aec.py`，只在仿真里验证过）|
+| `port 8090 is taken by a server running …` | 8090 上是别的模型。`mt_server.ensure` 不再默默复用它；停掉它或设 `DRAGOMAN_MT_PORT` |
 | `llama-server did not start` | 看 `/tmp/dragoman-mt.log`。`unknown model architecture: 'hy_v3'` = 用到了旧版 llama.cpp，确认 `tools/llama-b11064/` 在 |
 | 译文每个短语说两遍 | llama-server 版本行为差异（新版会回显预填前缀）。`mt_client.join_prefill` 已兼容；若复现，先看是否换了 llama.cpp 版本 |
 | 延迟数字突然差很多 | 在用电池，或 GPU 被别的应用占着。看 `policy-only`，插电重跑 |
@@ -186,25 +203,29 @@ Python 环境：3.12，版本钉在 `pyproject.toml`（sherpa-onnx 2.0.3、mlx-a
 ```
 pyproject.toml      依赖（钉版本）和 dragoman 命令的入口
 src/dragoman/       安装出去的包
-  cli.py            统一命令行工具（live / file / serve / broadcast / setup / check）
+  cli.py            统一命令行工具（live / file / serve / broadcast / setup / check / stop）
   live_cli.py       实时入口（LiveInterpreter 薄壳）   offline_translate.py  离线：文件 → 对齐译文 + SRT
   setup_models.py   `dragoman setup` 的下载清单        ws_server.py    WebSocket 服务（`dragoman serve`）
   broadcast.py + web/listen.html   会议广播（`dragoman broadcast`）与听众网页
-  assets/           默认参考音 ref_{zh,en} 和音色池 voices/（合成音，随包分发）
+  assets/           默认参考音 ref_{zh,en,es} 和音色池 voices/（合成音，随包分发）
   config.py         产品配置（唯一来源）     profiles.py     live / offline × 方向 → 模型与策略
   api.py            LiveInterpreter（实时库接口）   mixer.py   输出混音（stereo/dual/mono）
   offline.py        离线管线                 align.py        离线时间轴：句时、调度、SRT
   mt_server.py      按需启动翻译 server
   asr_worker.py     VAD + 流式 ASR           mt_client.py    翻译请求与提示词
   la_policy.py      LocalAgreement / 切分 / 会话   tts_worker.py   TTS（进程内 / 独立进程）
-  pipeline.py       文件回放管线             live.py         麦克风实时回环
-  controller.py     旧的小句策略             stable_prefix.py / playback.py / metrics.py / latency.py
+  aec.py            回声消除（实验）         i18n.py / langs.py   界面语言；语言与语言对
+  controller.py     旧的小句策略（simbench 的对照组）   stable_prefix.py   ASR 稳定前缀
+  r2t2_asr.py / r2t2_llama.py   可选的 R2T2 识别（后者是没采用的 llama.cpp 实验，按目录名才会加载）
 tests/              单测（纯逻辑，不需要模型）
 extension/          Chrome 扩展（标签页声音 → `dragoman serve`）
 bench/              基准和制作脚本，不随包安装
   bench.py          端到端基准（含TTS） simbench.py    策略基准（FLEURS，trace 回放）
   judge.py          LLM 评审            tts_bench.py   克隆音色稳定性
   numbench.py / termbench.py / spkbench.py   数字、术语表、讲者跟踪
+  aecbench.py       回声消除对识别的价值（仿真）   fetch_data.py   下载 FLEURS / ACL 60/60
+  pipeline.py       文件回放管线（bench.py、demo.py 用）   playback.py / metrics.py / latency.py   播放时钟、指标
+  t3po_policy.py / legacy_live.py   没采用的策略实验、旧的麦克风回环：只作记录
   demo.py           立体声 demo         make_fixtures.py / make_voices.py   重新生成合成语音
   fixtures/         合成语音样例（en_declaration、zh_talk）
   bench-data/       FLEURS、trace、运行结果、评审缓存（不入 git）
@@ -219,4 +240,5 @@ CONTRIBUTING.md     怎么参与（英文）          ROADMAP.md     没做的�
 - 质量主要受 ASR 限制：同一个翻译模型喂金标准转写是 97–99 分，喂实际 ASR 是 75–81 分；专名是大头。
 - 只在朗读语音（FLEURS）和合成语音上测过。口音、远场、多人、真实会议没测。
 - 真麦克风 + 真扬声器路径只做过"假扬声器"冒烟。
-- 没有回声消除、打断/取消。
+- 回声消除只在仿真里验证过（`aecbench.py`）；打断/取消、切换方向只有单测和假时钟冒烟，没有人对着麦克风试过。
+- 西班牙语只有 30 句 FLEURS 的延迟和 chrF，没有评审分。
