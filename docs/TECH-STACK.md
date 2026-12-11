@@ -33,7 +33,7 @@
 
 ## 验收（可执行）
 ```bash
-$PY -m unittest discover -s tests                 # 仓库根目录；纯逻辑单测（2026-12-11：362 个）
+$PY -m unittest discover -s tests                 # 仓库根目录；纯逻辑单测（2026-12-11：368 个）
 cd bench                                          # 以下都在 bench/ 下
 # 策略基准（FLEURS zh<->en，ASR trace 录一次，虚拟时钟回放 + 真实 MT 调用，1-3 分钟/次）
 $PY simbench.py prep   --direction en -n 30       # 抽样并拼成连续流（seed 0）
@@ -371,6 +371,7 @@ zh→en 没动（3 → 4.43s；4 → 4.70s；5 → 4.96s）。
 - **ASR 错误率的数字口径**：`simbench` 现在同时报"去掉数字后"的错误率（参考写 "11:35"、识别说 "eleven thirty five" 时两边的数字都不计）。en 16.7% → 11.6%，zh 12.4% → 8.4%，es 7.3% → 4.8%：约三成的"识别错误"是数字写法不同。没有做真正的数字归一（"eleven thirty five" 是 1135 不是 46，要专门的规则）；数字对不对由 `numbench.py` 管。
 - **en→zh 按从句引导词提前切**（"但是 / 因为 / 通过…"共 26 个双字词前断开，不等攒够 12 字）：FLEURS 100 句里只触发 3–5 次，语音 LAAL 5.73 → 5.70s，EVS 中位 3.88 → 3.66s（逐单元指标，单元切小它就降）。没有收益，代码没留。要让 en→zh 早开口又不在词中间断，需要的是"每个分句里都有"的边界，也就是知道词在哪结束。
 - **TTS 显式给语言名**：`tts_bench.py` 6 句 × 6 种配置，自动检测对显式语言名，同一时段各 1 次：产品用的 `icl_fixed` 音色一致性 zh 0.840 → 0.844、en 0.834 → 0.826，`xvector` zh 0.847 → 0.848、en 0.829 → 0.827，回听错误率 zh 0–0.4% 不变、en 6.5–7.2% 不变。没有差别，中英保持自动检测；西语必须给语言名（否则按英语念）。
+- **会话记录（`dragoman live --record DIR`，`recorder.py`）**：原声、译音、带时间的原文和译文、两份 SRT。假扬声器冒烟 1 次（英文 fixture 前 25 秒）：source.wav 25.0s、interp.wav 29.0s（含收尾）、8 条译文 2 句原文，退出码 0。真麦克风没跑过。
 
 ## 勘误（取代 arch 和早期实验笔记中的说法）
 1. **"MLX generate 在 spawn 子进程卡死"不成立**：父进程不 import mlx 时子进程完全正常（首块 0.24s）。当初卡死是父进程已初始化 MLX。现由 `tests/test_no_mlx_in_parent.py` 锁死这个前提。

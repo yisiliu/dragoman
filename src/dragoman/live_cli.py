@@ -31,7 +31,14 @@ def _keys(li):
 def run(args):
     tags = {"partial": "asr", "final": "asr✓", "interp": t("译", "out"), "error": t("错误", "error")}
 
+    rec = None
+    if args.record:
+        from dragoman.recorder import Recorder
+        rec = Recorder(args.record)
+
     def on_text(ev):
+        if rec:
+            rec.text(ev)
         if args.quiet and ev["kind"] != "error":
             return
         print(f"    [{tags[ev['kind']]}] {ev['text']}", flush=True)
@@ -43,6 +50,13 @@ def run(args):
 
     def play_cb(outdata, frames, time_info, status):
         outdata[:] = li.read(frames)
+        if rec:
+            rec.played(outdata)
+
+    def hear(pcm):
+        if rec:
+            rec.source(pcm)
+        li.feed(pcm)
 
     out = sd.OutputStream(samplerate=SR_OUT, channels=li.mixer.channels, dtype="float32",
                           callback=play_cb, blocksize=2400)
@@ -58,11 +72,11 @@ def run(args):
             for i in range(0, len(x), 1600):
                 if li.error:
                     break
-                li.feed(x[i:i + 1600])
+                hear(x[i:i + 1600])
                 time.sleep(max(0.0, t0 + (i + 1600) / SR_IN - time.perf_counter()))
         else:
             mic = sd.InputStream(samplerate=SR_IN, channels=1, dtype="float32", blocksize=1600,
-                                 callback=lambda indata, f, t_, s: li.error or li.feed(indata[:, 0].copy()))
+                                 callback=lambda indata, f, t_, s: li.error or hear(indata[:, 0].copy()))
             mic.start()
             print(t(">>> 实时同传已启动。请戴上耳机，对着麦克风说话；Ctrl-C 停止。",
                     ">>> Live interpretation is running. Put on headphones and speak; Ctrl-C stops."), flush=True)
@@ -83,5 +97,8 @@ def run(args):
             time.sleep(0.1)
         time.sleep(0.3)
         out.stop()
+        if rec:
+            kept = rec.close()
+            print(t(f">>> 录音和文字在 {kept}", f">>> the recording and the text are in {kept}"), flush=True)
         print(t(">>> 已停止。", ">>> stopped."), flush=True)
     return 1 if li.error else 0

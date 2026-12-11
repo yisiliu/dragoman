@@ -217,6 +217,10 @@ def build_parser():
     s.add_argument("--voices", choices=voices, help=voices_help)
     s.add_argument("--source-wav", metavar="WAV", help=t("测试模式：用 16k 单声道文件代替麦克风，按实时速度喂入",
                                                          "test mode: a 16 kHz mono file instead of the microphone, fed at real-time pace"))
+    s.add_argument("--record", metavar="DIR",
+                   help=t("把这次会话存进 DIR 下一个按时间命名的文件夹：麦克风原声、译音、带时间的原文和译文、两份 SRT",
+                          "keep the session in a folder named after the time under DIR: the microphone, the "
+                          "interpretation, the timed source text and translation, two SRT files"))
     s.add_argument("--aec", action="store_true",
                    help=t("实验性：回声消除，从麦克风里减去本机正在播放的译音（没在真扬声器上验证过；仍建议戴耳机）",
                           "experimental: echo cancellation - subtracts the interpretation being played from the microphone "
