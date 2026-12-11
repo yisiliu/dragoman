@@ -18,6 +18,7 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install -e ".[bench]"   # bench: jiwer, for the tests of the scoring helpers
+      - run: brew install ffmpeg   # `dragoman file` changes speed with it; one test runs it
       # pure logic: no model is downloaded or loaded
       - run: python -m unittest discover -s tests
       - run: node --test extension/test/pcm.test.js
