@@ -268,6 +268,9 @@ def build_parser():
                                                        "address to listen on (default 0.0.0.0: reachable from the local network)"))
     s.add_argument("--port", type=int, default=8770)
     s.add_argument("--voices", choices=voices, help=t("译音的音色，同 dragoman live", "whose voice speaks, as for dragoman live"))
+    s.add_argument("--record", metavar="DIR",
+                   help=t("把这场广播存进 DIR 下一个按时间命名的文件夹，同 dragoman live --record",
+                          "keep the broadcast in a folder named after the time under DIR, as dragoman live --record"))
     s.add_argument("--key", metavar="WORD", help=t("收听口令：设了以后听众要用带 ?key=WORD 的网址才能打开（终端会打印完整网址）",
                                                    "a key for listening: the page then opens only with ?key=WORD "
                                                    "(the full address is printed)"))
@@ -423,7 +426,7 @@ def cmd_broadcast(args):
     from dragoman.broadcast import serve
     device = args.input_device
     serve(args.host, args.port, args.direction, int(device) if device and device.isdigit() else device,
-          args.voices, args.glossary, args.clone_audio, args.clone_text, args.key, args.clone_lang)
+          args.voices, args.glossary, args.clone_audio, args.clone_text, args.key, args.clone_lang, args.record)
 
 
 def main():

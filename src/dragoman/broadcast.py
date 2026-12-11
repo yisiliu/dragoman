@@ -158,7 +158,7 @@ def lan_address():
 
 
 def serve(host, port, direction, input_device=None, voices=None, glossary=None, clone_audio=None,
-          clone_text=None, key=None, clone_lang=None):
+          clone_text=None, key=None, clone_lang=None, record=None):
     import websockets
     from websockets.datastructures import Headers
     from websockets.http11 import Response
@@ -172,9 +172,19 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
     async def main():
         loop = asyncio.get_running_loop()
         hub = Hub()
+        rec = None
+        if record:
+            from dragoman.recorder import Recorder
+            rec = Recorder(record)
+
+        def on_text(ev):
+            if rec:
+                rec.text(ev)
+            loop.call_soon_threadsafe(hub.text, ev)
+
         li = LiveInterpreter(direction, layout="mono", voices=voices, glossary=glossary,
                              clone_audio=clone_audio, clone_text=clone_text, clone_lang=clone_lang,
-                             on_text=lambda ev: loop.call_soon_threadsafe(hub.text, ev))
+                             on_text=on_text)
         print(t(">>> 正在加载模型…", ">>> loading the models..."), flush=True)
         await asyncio.to_thread(li.start)
         bringer = [None]   # the one client that brings the audio, when no input device does
@@ -182,6 +192,8 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
         def on_source(pcm):
             if li.error:   # the recognizer died: reported by report(), nothing more can be fed
                 return
+            if rec:
+                rec.source(pcm)
             li.feed(pcm)
             hub.pcm("source", pcm)
 
@@ -197,6 +209,8 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
             t = loop.time()
             while True:
                 pcm = li.read(frame)[:, 0]
+                if rec:
+                    rec.played(pcm[:, None])
                 hub.pcm("interp", pcm)
                 if bringer[0] is not None:
                     hub.audio("pcm16", (np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
@@ -305,5 +319,8 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
                     task.cancel()
                 if mic is not None:
                     mic.stop()
+                if rec:
+                    kept = rec.close()
+                    print(t(f">>> 录音和文字在 {kept}", f">>> the recording and the text are in {kept}"), flush=True)
 
     asyncio.run(main())
