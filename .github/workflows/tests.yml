@@ -10,7 +10,7 @@ permissions:
 jobs:
   unit:
     # Apple Silicon: mlx, one of the pinned dependencies, has no wheel for anything else
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
