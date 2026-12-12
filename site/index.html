@@ -34,7 +34,7 @@ h1 em { font-style: italic; color: var(--seal); }
 #lang:hover { color: var(--ink); }
 header p { margin: 0; color: var(--ink-2); line-height: 1.5; font-size: 0.95rem; max-width: 34em; }
 
-.programme { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); }
+.programme { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); }
 .programme button { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; height: 100%; padding: 1rem 1rem 1.1rem 0; border-top: 3px solid transparent; margin-top: -2px; transition: border-color 0.2s; }
 .programme li + li button { padding-left: 1rem; border-left: 1px solid var(--rule); }
 .programme .pair { font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.06em; color: var(--ink-3); }
@@ -80,10 +80,11 @@ footer p { margin: 0 0 0.5rem; }
 
 @media (max-width: 52rem) {
   header, .pages, footer { grid-template-columns: minmax(0, 1fr); }
-  .programme { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .programme li:nth-child(3) button { padding-left: 0; border-left: 0; }
-  .programme li:nth-child(n+3) button { border-top: 1px solid var(--rule); margin-top: 0; }
-  .programme li:nth-child(n+3) [aria-pressed="true"] { border-top: 3px solid var(--seal); }
+  .programme { grid-template-columns: minmax(0, 1fr); }
+  .programme li + li button { padding: 0.7rem 0 0.8rem 0.8rem; border-left: 3px solid transparent; border-top: 1px solid var(--rule); margin-top: 0; }
+  .programme li:first-child button { padding: 0.7rem 0 0.8rem 0.8rem; border-left: 3px solid transparent; }
+  .programme li [aria-pressed="true"] { border-left-color: var(--seal); border-top-color: var(--rule); }
+  .programme li:first-child [aria-pressed="true"] { border-top-color: transparent; }
   .page + .page { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 1rem; }
   .page .stream { height: 9em; }
   .desk { grid-template-columns: auto minmax(0, 1fr); } .clock { grid-column: 1 / -1; text-align: left; }
@@ -154,10 +155,10 @@ const T = {
     intro: "Each recording was played once, in real time, to a MacBook Pro (M3 Max) with no network. What you hear on the other channel is what it said, when it said it. Nothing was cut or tried twice, and the mistakes are still in.",
     speaker: "Speaker", interpreter: "Interpreter", lagnote: "seconds behind the speaker", said: "said", interpreted: "interpreted",
     heard: "Heard", spoken: "Spoken", idleHeard: "Press play. Use headphones if you can.", idleSpoken: "The interpreter waits for enough of the sentence to commit to.",
-    voice: "The interpreter's voice is synthetic. The text on the left is what the machine heard, so its errors show up there first.",
+    voice: "The text on the left is what the machine heard, so its errors show up there first.",
     strip: "<b>Reading the strip.</b> Each dark bar is a stretch of the speech; the red bar it is tied to is when its interpretation was spoken. The slant of the tie is the delay. The number above is that delay for the phrase now playing, measured from the last word it covers.",
     pipeline: 'Streaming recognition → translation → synthesised speech, all on the laptop. <a href="https://github.com/yisiliu/dragoman">Source and measurements</a>.',
-    file: "Original file", licence: "This excerpt and its interpretation are shared on the same terms.", play: "Play", pause: "Pause",
+    file: "Source", play: "Play", pause: "Pause",
   },
   zh: {
     switch: "English", kicker: "Dragoman · 一台笔记本上的同声传译",
@@ -165,10 +166,10 @@ const T = {
     intro: "每段录音只按真实速度放了一遍，听的是一台不联网的 MacBook Pro（M3 Max）。另一路声音就是它当时说的话，出声的时刻也是当时的时刻。没有剪辑，没有重来，错的地方都还在。",
     speaker: "讲者", interpreter: "译员", lagnote: "秒 · 落后于讲者", said: "原话", interpreted: "译音",
     heard: "听到的原话", spoken: "译出的话", idleHeard: "按播放开始，最好戴耳机。", idleSpoken: "译员在等句子成形，有把握了才开口。",
-    voice: "译员的声音是合成的。左边的文字是机器听到的内容，所以它听错的地方会先出现在那里。",
+    voice: "左边的文字是机器听到的内容，所以它听错的地方会先出现在那里。",
     strip: "<b>怎么看这条时间轴。</b>每个深色块是一段原话，和它连着的红色块是这段话的译音出声的时间。连线越斜，落后越多。上方的数字是正在播放的这一段落后多少，从它对应的最后一个词说完算起。",
     pipeline: '流式识别 → 翻译 → 语音合成，全部在这台笔记本上完成。<a href="https://github.com/yisiliu/dragoman">源码和实测数据</a>。',
-    file: "原始文件", licence: "这段节选和它的译音按同样的条款分享。", play: "播放", pause: "暂停",
+    file: "出处", play: "播放", pause: "暂停",
   },
 };
 let lang = localStorage.getItem("lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
@@ -178,7 +179,7 @@ function chrome() {
   for (const e of document.querySelectorAll("[data-t]")) e.innerHTML = t(e.dataset.t);
   $("lang").textContent = t("switch");
   [...$("programme").children].forEach((li, i) => { li.querySelector(".title").textContent = L(DEMOS[i].title); li.querySelector(".sub").textContent = L(DEMOS[i].sub); });
-  $("credit").innerHTML = `<b>${L(d.title)}</b> — ${L(d.sub)}. ${L(d.credit)} <a href="${d.link}">${t("file")}</a>. ${L(d.note)} ${t("licence")}`;
+  $("credit").innerHTML = `<b>${L(d.title)}</b> — ${L(d.sub)}. ${L(d.credit)} <a href="${d.link}">${t("file")}</a>. ${L(d.note)} ${L(d.voice)}`;
   setIcon(); draw(at);
 }
 

@@ -46,7 +46,10 @@ def main():
     segments = {}
     log = run_pipeline(clip, args.direction, TTS_MODEL, os.path.join(OUT, f"{name}.mono.wav"),
                        os.path.join(OUT, f"{name}.events.jsonl"), segments=segments,
-                       tts_clone_audio=ref_audio, tts_clone_text=ref_text, **product(args.direction))
+                       tts_clone_audio=ref_audio, tts_clone_text=ref_text,
+                       # a reference given on the command line is the voice: without "fixed" the voice pool
+                       # (the default since 2026-12-09) replaced it and --clone-audio did nothing
+                       **(product(args.direction) | ({"voices": "fixed"} if args.clone_audio else {})))
 
     out_sr = 24000
     t0 = next(e["t"] for e in log if e["event"] == "feed_start")

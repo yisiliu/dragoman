@@ -12,12 +12,20 @@ played. Nothing was cut out of an excerpt or run again to get a better take.
 These files are not under the repository's GPL. Each excerpt, and the interpretation made from it,
 is shared on the terms of its source:
 
-| Demo | Source (Wikimedia Commons) | Speaker | Terms | Excerpt |
+| Demo | Source | Speaker | Terms | Excerpt |
 |---|---|---|---|---|
-| `moon` | [President Kennedys Speech at Rice University.wav](https://commons.wikimedia.org/wiki/File:President_Kennedys_Speech_at_Rice_University.wav) | John F. Kennedy, recorded by NASA | Public domain | 477.0–584.8 s |
-| `suegod` | [Zh-状告上帝.ogg](https://commons.wikimedia.org/wiki/File:Zh-状告上帝.ogg) | Landxia | CC BY 4.0 | 12.8–109.0 s |
-| `treetops` | [Zh-树顶旅馆.ogg](https://commons.wikimedia.org/wiki/File:Zh-树顶旅馆.ogg) | Vesekskiy | CC BY-SA 4.0 | 16.2–99.5 s |
-| `solar` | [En-Solar wind-article.ogg](https://commons.wikimedia.org/wiki/File:En-Solar_wind-article.ogg) | ScientistBuilder | CC BY-SA 4.0 | 17.6–117.8 s |
+| `moon` | [President Kennedys Speech at Rice University.wav](https://commons.wikimedia.org/wiki/File:President_Kennedys_Speech_at_Rice_University.wav) (Wikimedia Commons) | John F. Kennedy, recorded by NASA | Public domain | 477.0–584.8 s |
+| `clouds` | [Opening address, 10th Annual Conference of Network Society](https://www.youtube.com/watch?v=693TaSItizk) | Huang Sunquan | Recording by the Institute of Network Society, China Academy of Art; all rights reserved | 872.8–975.9 s |
+| `lowlife` | [Talk on Chinese cyberpunk](https://www.youtube.com/watch?v=5xhONUQnlfE) | Chen Qiufan | as above | 1289.3–1423.0 s |
+| `phones` | [8th Annual Conference of Network Society](https://www.youtube.com/watch?v=TT66E1IhTZY) | Lee Felsenstein | as above | 86.9–206.9 s |
+| `scanner` | [7th Annual Conference of Network Society, San Francisco forum](https://www.youtube.com/watch?v=pBEdfF8YAvk) | Brewster Kahle | as above | 563.2–642.6 s |
 
-The spoken articles read text from Wikipedia (CC BY-SA 4.0). The interpreter's voice is a preset
-voice of Qwen3-TTS, not a recording of a person.
+The four conference recordings are the institute's ([caa-ins.org](https://caa-ins.org)) and are
+used here with its agreement. They are not openly licensed: ask the institute before reusing them.
+
+## Voices
+
+In `moon` the interpreter speaks with a synthetic copy of Kennedy's voice, made by the same model
+from 14 seconds of the same recording (`demo.py --clone-audio`). He never spoke these words in
+Chinese, and the page says so next to the recording. In the other four the interpreter speaks with
+a preset voice of Qwen3-TTS, not a copy of the speaker's.

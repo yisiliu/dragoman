@@ -37,7 +37,7 @@ class DemosTest(unittest.TestCase):
     def test_every_demo_says_where_it_comes_from_in_both_languages(self):
         for d in DEMOS:
             self.assertTrue(d["link"].startswith("https://"), d["id"])
-            for field in ("title", "sub", "credit", "note"):
+            for field in ("title", "sub", "credit", "note", "voice"):
                 self.assertEqual(set(d[field]), {"en", "zh"}, (d["id"], field))
 
 
