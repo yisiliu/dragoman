@@ -86,6 +86,15 @@ dragoman file talk.m4a --direction zh --out talk.interp.wav [--layout stereo|dua
 $PY demo.py <16k单声道.wav> --direction <源语言 en|zh> [--seconds 60] [--tag 名字]
 # 不是 16k 单声道就先转： ffmpeg -i in.m4a -ac 1 -ar 16000 -sample_fmt s16 out.wav
 ```
+
+**演示网页**（`site/`，GitHub Pages 发布在 <https://yisiliu.github.io/dragoman/>）就是把 `demo.py` 的结果搬到浏览器里：两路声音同步播放，文字和每段译音的出声时刻取自 `demo-out/<名字>.events.jsonl`，没有另外的时间轴。换素材或重跑：对 `demo_site.py` 里 `DEMOS` 的每一项跑一遍 `demo.py`，再
+
+```bash
+$PY demo_site.py build     # 写 site/data.js 和 site/audio/
+$PY demo_site.py serve     # http://127.0.0.1:8765 （python -m http.server 不支持 Range，音频不能跳转）
+```
+
+`site/index.html` 是手写的，界面中英两套文案都在里面。素材只用公有领域或 CC 授权的录音，出处、授权和截取的秒数写在 `site/README.md`；每段只跑一遍，不挑结果。
 输出在 `demo-out/`：`*.stereo.wav`（左原声 / 右同传，译文摆在系统实际会出声的时刻）、`*.txt`（每段译文的出声时刻和对应的源音频位置）、`*.events.jsonl`（完整事件日志）。
 
 ## 4. 验证与基准
@@ -226,6 +235,7 @@ bench/              基准和制作脚本，不随包安装
   aecbench.py       回声消除对识别的价值（仿真）   fetch_data.py   下载 FLEURS / ACL 60/60
   pipeline.py       文件回放管线（bench.py、demo.py 用）   playback.py / metrics.py / latency.py   播放时钟、指标
   t3po_policy.py / legacy_live.py   没采用的策略实验、旧的麦克风回环：只作记录
+  demo_site.py      演示网页的数据和本地预览（site/）
   demo.py           立体声 demo         make_fixtures.py / make_voices.py   重新生成合成语音
   fixtures/         合成语音样例（en_declaration、zh_talk）
   bench-data/       FLEURS、trace、运行结果、评审缓存（不入 git）

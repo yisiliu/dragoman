@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dragoman — listen to it interpret</title>
+<style>
+:root {
+  --paper: oklch(96.5% 0.012 85);
+  --paper-2: oklch(93% 0.016 85);
+  --rule: oklch(82% 0.02 80);
+  --ink: oklch(25% 0.02 60);
+  --ink-2: oklch(46% 0.02 65);
+  --ink-3: oklch(63% 0.02 70);
+  --seal: oklch(56% 0.19 33);
+  --seal-soft: oklch(56% 0.19 33 / 0.16);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --gap: clamp(1rem, 2.4vw, 2.25rem);
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: clamp(16px, 0.55vw + 13px, 19px); }
+body { margin: 0; padding: clamp(1.25rem, 4vw, 3.5rem); max-width: 92rem; margin: 0 auto; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+.label { font-family: var(--sans); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+
+header { position: relative; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr); gap: var(--gap); align-items: end; padding-bottom: 1.5rem; border-bottom: 1px solid var(--ink); }
+h1 { font-size: clamp(2rem, 4.6vw, 3.6rem); line-height: 1.02; font-weight: 500; letter-spacing: -0.015em; margin: 0.6rem 0 0; }
+h1 em { font-style: italic; color: var(--seal); }
+:lang(zh) h1 { letter-spacing: 0.02em; line-height: 1.15; } :lang(zh) h1 em { font-style: normal; }
+:lang(zh) .label { letter-spacing: 0.08em; font-size: 0.74rem; }
+#lang { position: absolute; top: 0; right: 0; color: var(--seal); border-bottom: 1px solid currentColor; padding-bottom: 1px; }
+#lang:hover { color: var(--ink); }
+header p { margin: 0; color: var(--ink-2); line-height: 1.5; font-size: 0.95rem; max-width: 34em; }
+
+.programme { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--rule); }
+.programme button { display: flex; flex-direction: column; justify-content: flex-start; width: 100%; height: 100%; padding: 1rem 1rem 1.1rem 0; border-top: 3px solid transparent; margin-top: -2px; transition: border-color 0.2s; }
+.programme li + li button { padding-left: 1rem; border-left: 1px solid var(--rule); }
+.programme .pair { font-family: var(--sans); font-size: 0.7rem; letter-spacing: 0.06em; color: var(--ink-3); }
+.programme .title { display: block; font-size: 1.12rem; line-height: 1.2; margin: 0.25rem 0 0.2rem; }
+.programme .sub { display: block; font-size: 0.8rem; color: var(--ink-2); line-height: 1.35; }
+.programme button:hover .title { color: var(--seal); }
+.programme [aria-pressed="true"] { border-top-color: var(--seal); }
+.programme [aria-pressed="true"] .pair { color: var(--seal); }
+
+.desk { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1.25rem; align-items: center; padding: 1.1rem 0; }
+#play { width: 3.4rem; height: 3.4rem; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; transition: background 0.2s, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+#play:hover { background: var(--seal); }
+#play:active { transform: scale(0.94); }
+#play svg { width: 1.15rem; height: 1.15rem; fill: currentColor; }
+.mix { display: grid; grid-template-columns: auto minmax(6rem, 16rem) auto; gap: 0.7rem; align-items: center; justify-content: start; }
+.mix input { width: 100%; accent-color: var(--seal); }
+.clock { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 0.85rem; color: var(--ink-2); text-align: right; }
+.clock b { display: block; font-size: 1.5rem; font-weight: 500; color: var(--seal); line-height: 1.1; }
+
+.score { position: relative; height: 5.4rem; cursor: pointer; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); background: linear-gradient(var(--paper-2), var(--paper-2)) 0 50% / 100% 1px no-repeat; }
+.score svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.score .said { fill: var(--ink); opacity: 0.5; }
+.score .spoken { fill: var(--seal); opacity: 0.45; }
+.score .tie { stroke: var(--ink-3); stroke-width: 1; vector-effect: non-scaling-stroke; opacity: 0.55; }
+.score .on.said { opacity: 1; } .score .on.spoken { opacity: 1; } .score .on.tie { stroke: var(--seal); opacity: 1; }
+.score .lane { position: absolute; left: 0; font-family: var(--sans); font-size: 0.6rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); pointer-events: none; background: var(--paper); padding-right: 0.4rem; }
+.score .lane.a { top: 0.15rem; } .score .lane.b { bottom: 0.15rem; color: var(--seal); }
+#head { position: absolute; top: -4px; bottom: -4px; width: 1.5px; background: var(--ink); pointer-events: none; will-change: transform; }
+
+.pages { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); margin-top: 1.5rem; }
+.page h2 { margin: 0 0 0.6rem; display: flex; justify-content: space-between; align-items: baseline; }
+.page .stream { height: 13.5em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; font-size: clamp(1.15rem, 1.5vw + 0.6rem, 1.6rem); line-height: 1.5;
+  -webkit-mask-image: linear-gradient(transparent, #000 32%); mask-image: linear-gradient(transparent, #000 32%); }
+.stream p { margin: 0; overflow-wrap: anywhere; }
+.stream .old { color: var(--ink-3); }
+.spoken-page .now { background: var(--seal-soft); box-shadow: 0 0 0 0.12em var(--seal-soft); color: oklch(34% 0.12 33); }
+.stream .idle { color: var(--ink-3); font-style: italic; font-size: 0.8em; }
+.page + .page { border-left: 1px solid var(--rule); padding-left: var(--gap); }
+
+footer { margin-top: 2.2rem; padding-top: 1rem; border-top: 1px solid var(--ink); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); font-size: 0.82rem; line-height: 1.55; color: var(--ink-2); }
+footer a { color: inherit; text-decoration-color: var(--seal); text-underline-offset: 0.2em; }
+footer p { margin: 0 0 0.5rem; }
+
+@media (max-width: 52rem) {
+  header, .pages, footer { grid-template-columns: minmax(0, 1fr); }
+  .programme { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .programme li:nth-child(3) button { padding-left: 0; border-left: 0; }
+  .programme li:nth-child(n+3) button { border-top: 1px solid var(--rule); margin-top: 0; }
+  .programme li:nth-child(n+3) [aria-pressed="true"] { border-top: 3px solid var(--seal); }
+  .page + .page { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 1rem; }
+  .page .stream { height: 9em; }
+  .desk { grid-template-columns: auto minmax(0, 1fr); } .clock { grid-column: 1 / -1; text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <span class="label" data-t="kicker"></span>
+    <button id="lang" class="label" aria-label="Switch language"></button>
+    <h1 data-t="h1"></h1>
+  </div>
+  <p data-t="intro"></p>
+</header>
+
+<ul class="programme" id="programme"></ul>
+
+<div class="desk">
+  <button id="play" aria-label="Play"><svg viewBox="0 0 24 24"><path id="icon" d="M6 4l14 8-14 8z"/></svg></button>
+  <div class="mix">
+    <span class="label" data-t="speaker"></span>
+    <input id="mix" type="range" min="0" max="100" value="62" aria-label="Balance between the speaker and the interpreter">
+    <span class="label" style="color:var(--seal)" data-t="interpreter"></span>
+  </div>
+  <div class="clock"><b id="lag">–</b><span data-t="lagnote"></span></div>
+</div>
+
+<div class="score" id="score">
+  <svg id="lanes" preserveAspectRatio="none"></svg>
+  <span class="lane a" data-t="said"></span><span class="lane b" data-t="interpreted"></span>
+  <div id="head"></div>
+</div>
+
+<div class="pages">
+  <section class="page">
+    <h2><span class="label" data-t="heard"></span><span class="label" id="clock">0:00</span></h2>
+    <div class="stream" id="heard" aria-live="off"></div>
+  </section>
+  <section class="page spoken-page">
+    <h2><span class="label" style="color:var(--seal)" data-t="spoken"></span></h2>
+    <div class="stream" id="spoken" aria-live="off"></div>
+  </section>
+</div>
+
+<footer>
+  <div>
+    <p id="credit"></p>
+    <p data-t="voice"></p>
+  </div>
+  <div>
+    <p data-t="strip"></p>
+    <p data-t="pipeline"></p>
+  </div>
+</footer>
+
+<audio id="a" preload="auto"></audio><audio id="b" preload="auto"></audio>
+<script src="data.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const a = $("a"), b = $("b"), NS = "http://www.w3.org/2000/svg";
+let d, doneAt, zhOut, cur = -1, at = 0;
+const T = {
+  en: {
+    switch: "中文", kicker: "Dragoman · simultaneous interpretation on one laptop",
+    h1: "Hear it interpret, <em>as it happened.</em>",
+    intro: "Each recording was played once, in real time, to a MacBook Pro (M3 Max) with no network. What you hear on the other channel is what it said, when it said it. Nothing was cut or tried twice, and the mistakes are still in.",
+    speaker: "Speaker", interpreter: "Interpreter", lagnote: "seconds behind the speaker", said: "said", interpreted: "interpreted",
+    heard: "Heard", spoken: "Spoken", idleHeard: "Press play. Use headphones if you can.", idleSpoken: "The interpreter waits for enough of the sentence to commit to.",
+    voice: "The interpreter's voice is synthetic. The text on the left is what the machine heard, so its errors show up there first.",
+    strip: "<b>Reading the strip.</b> Each dark bar is a stretch of the speech; the red bar it is tied to is when its interpretation was spoken. The slant of the tie is the delay. The number above is that delay for the phrase now playing, measured from the last word it covers.",
+    pipeline: 'Streaming recognition → translation → synthesised speech, all on the laptop. <a href="https://github.com/yisiliu/dragoman">Source and measurements</a>.',
+    file: "Original file", licence: "This excerpt and its interpretation are shared on the same terms.", play: "Play", pause: "Pause",
+  },
+  zh: {
+    switch: "English", kicker: "Dragoman · 一台笔记本上的同声传译",
+    h1: "听它同传，<em>原样重放。</em>",
+    intro: "每段录音只按真实速度放了一遍，听的是一台不联网的 MacBook Pro（M3 Max）。另一路声音就是它当时说的话，出声的时刻也是当时的时刻。没有剪辑，没有重来，错的地方都还在。",
+    speaker: "讲者", interpreter: "译员", lagnote: "秒 · 落后于讲者", said: "原话", interpreted: "译音",
+    heard: "听到的原话", spoken: "译出的话", idleHeard: "按播放开始，最好戴耳机。", idleSpoken: "译员在等句子成形，有把握了才开口。",
+    voice: "译员的声音是合成的。左边的文字是机器听到的内容，所以它听错的地方会先出现在那里。",
+    strip: "<b>怎么看这条时间轴。</b>每个深色块是一段原话，和它连着的红色块是这段话的译音出声的时间。连线越斜，落后越多。上方的数字是正在播放的这一段落后多少，从它对应的最后一个词说完算起。",
+    pipeline: '流式识别 → 翻译 → 语音合成，全部在这台笔记本上完成。<a href="https://github.com/yisiliu/dragoman">源码和实测数据</a>。',
+    file: "原始文件", licence: "这段节选和它的译音按同样的条款分享。", play: "播放", pause: "暂停",
+  },
+};
+let lang = localStorage.getItem("lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+const t = k => T[lang][k], L = x => typeof x === "string" ? x : x[lang];
+function chrome() {
+  document.documentElement.lang = lang;
+  for (const e of document.querySelectorAll("[data-t]")) e.innerHTML = t(e.dataset.t);
+  $("lang").textContent = t("switch");
+  [...$("programme").children].forEach((li, i) => { li.querySelector(".title").textContent = L(DEMOS[i].title); li.querySelector(".sub").textContent = L(DEMOS[i].sub); });
+  $("credit").innerHTML = `<b>${L(d.title)}</b> — ${L(d.sub)}. ${L(d.credit)} <a href="${d.link}">${t("file")}</a>. ${L(d.note)} ${t("licence")}`;
+  setIcon(); draw(at);
+}
+
+function pick(i) {
+  d = DEMOS[i]; cur = -1;
+  a.pause(); b.pause();
+  a.src = `audio/${d.id}.src.m4a`; b.src = `audio/${d.id}.out.m4a`;
+  zhOut = d.pair.endsWith("中文");
+  let done = ""; doneAt = d.heard.map(([, fin, text]) => { const was = done; if (fin) done += text + (/[ -~]$/.test(text) ? " " : ""); return was; });
+  [...$("programme").children].forEach((li, k) => li.firstChild.setAttribute("aria-pressed", k === i));
+  const svg = $("lanes"); svg.setAttribute("viewBox", `0 0 ${d.dur} 100`); svg.replaceChildren();
+  d.units.forEach((u, k) => {
+    const add = (tag, at) => { const e = document.createElementNS(NS, tag); for (const n in at) e.setAttribute(n, at[n]); e.dataset.k = k; svg.append(e); };
+    add("line", { class: "tie", x1: u.s1, y1: 38, x2: u.a, y2: 62 });
+    add("rect", { class: "said", x: u.s0, y: 24, width: Math.max(u.s1 - u.s0 - 0.12, 0.15), height: 14 });
+    add("rect", { class: "spoken", x: u.a, y: 62, width: Math.max(u.b - u.a - 0.12, 0.15), height: 14 });
+  });
+  setMix(); at = 0; chrome();
+}
+
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const clock = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+function draw(t) {
+  at = t;
+  $("head").style.transform = `translateX(${t / d.dur * $("score").clientWidth}px)`;
+  $("clock").textContent = `${clock(t)} / ${clock(d.dur)}`;
+  let i = -1; while (i + 1 < d.heard.length && d.heard[i + 1][0] <= t) i++;
+  $("heard").innerHTML = i < 0 ? `<p class="idle">${T[lang].idleHeard}</p>`
+    : `<p><span class="old">${esc(doneAt[i])}</span>${d.heard[i][1] ? `<span class="old">${esc(d.heard[i][2])}</span>` : esc(d.heard[i][2])}</p>`;
+  let k = -1; while (k + 1 < d.units.length && d.units[k + 1].a <= t) k++;
+  const sep = zhOut ? "" : " ", live = k >= 0 && t < d.units[k].b;
+  const before = d.units.slice(0, live ? k : k + 1).map(u => u.text).join(sep);
+  $("spoken").innerHTML = k < 0 ? `<p class="idle">${T[lang].idleSpoken}</p>`
+    : `<p><span class="old">${esc(before)}</span>${live ? sep + `<span class="now">${esc(d.units[k].text)}</span>` : ""}</p>`;
+  $("lag").textContent = k < 0 ? "–" : (d.units[k].a - d.units[k].s1).toFixed(1);
+  if (k !== cur) {
+    for (const e of $("lanes").children) e.classList.toggle("on", +e.dataset.k === k);
+    cur = k;
+  }
+}
+
+function setMix() { const x = $("mix").value / 100; a.volume = Math.min(1, 2 * (1 - x)); b.volume = Math.min(1, 2 * x); }
+function setIcon() { $("icon").setAttribute("d", a.paused ? "M6 4l14 8-14 8z" : "M6 4h4v16H6zM14 4h4v16h-4z"); $("play").setAttribute("aria-label", a.paused ? t("play") : t("pause")); }
+function toggle() {
+  if (a.paused) { if (a.ended || a.currentTime >= d.dur - 0.05) a.currentTime = 0; b.currentTime = a.currentTime; a.play(); b.play(); }
+  else { a.pause(); b.pause(); }
+}
+function seek(t) { a.currentTime = b.currentTime = Math.max(0, Math.min(d.dur - 0.05, t)); draw(a.currentTime); }
+function tick() {
+  if (!a.paused) {
+    if (Math.abs(b.currentTime - a.currentTime) > 0.12) b.currentTime = a.currentTime;   // keep the two files together
+    if (b.paused && !b.ended) b.play();
+    draw(a.currentTime);
+  }
+  requestAnimationFrame(tick);
+}
+
+DEMOS.forEach((x, i) => {
+  const li = document.createElement("li");
+  li.innerHTML = `<button aria-pressed="false"><span class="pair">${x.pair} · ${clock(x.dur)}</span><span class="title"></span><span class="sub"></span></button>`;
+  li.firstChild.onclick = () => { pick(i); toggle(); };
+  $("programme").append(li);
+});
+$("play").onclick = toggle;
+$("lang").onclick = () => { lang = lang === "en" ? "zh" : "en"; localStorage.setItem("lang", lang); chrome(); };
+$("mix").oninput = setMix;
+$("score").onclick = e => { const r = $("score").getBoundingClientRect(); seek((e.clientX - r.left) / r.width * d.dur); };
+for (const ev of ["play", "pause", "ended"]) a.addEventListener(ev, () => { if (ev === "ended") b.pause(); setIcon(); });
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  if (e.code === "ArrowRight") seek(a.currentTime + 5);
+  if (e.code === "ArrowLeft") seek(a.currentTime - 5);
+});
+addEventListener("resize", () => draw(a.currentTime));
+pick(0); tick();
+</script>
+</body>
+</html>
