@@ -307,6 +307,8 @@ def serve(host, port, direction, input_device=None, voices=None, glossary=None, 
             shown = lan_address() if host in ("0.0.0.0", "") else host
             address = f"http://{shown}:{port}/{'?key=' + quote(key) if key else ''}"
             print(t(f">>> 听众打开  {address}   （同一局域网）", f">>> listeners open  {address}   (same local network)"), flush=True)
+            stage = f"http://127.0.0.1:{port}/?{'key=' + quote(key) + '&' if key else ''}stage"
+            print(t(f">>> 会场大屏字幕  {stage}", f">>> subtitles for the hall's screen  {stage}"), flush=True)
             print(t(">>> 音源：", ">>> source: ") + (t(f"输入设备 {input_device}", f"input device {input_device}") if mic is not None else
                   t(f"等待客户端推流（把浏览器扩展的服务器地址设为 ws://127.0.0.1:{port}）",
                     f"waiting for a client to bring it (set the browser extension's server address to ws://127.0.0.1:{port})")),

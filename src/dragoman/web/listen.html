@@ -5,39 +5,114 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Dragoman</title>
 <style>
-  :root { color-scheme: light dark; --fg: #111; --dim: #6b7280; --bg: #fafafa; --card: #fff; --line: #e5e7eb; --accent: #2563eb; }
-  @media (prefers-color-scheme: dark) { :root { --fg: #f3f4f6; --dim: #9ca3af; --bg: #0b0c0f; --card: #15171c; --line: #262a33; --accent: #60a5fa; } }
+  /* the same paper, ink and vermilion as the demo page (site/index.html); no web fonts: the hall may have no internet */
+  :root { color-scheme: light dark; --scale: 1;
+    --paper: oklch(96.5% 0.012 85); --rule: oklch(82% 0.02 80); --ink: oklch(25% 0.02 60); --ink-2: oklch(46% 0.02 65);
+    --ink-3: oklch(63% 0.02 70); --seal: oklch(56% 0.19 33); --seal-soft: oklch(56% 0.19 33 / 0.16); --seal-ink: oklch(34% 0.12 33);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+    --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  @media (prefers-color-scheme: dark) { :root {   /* a dark hall: the page must not light up the row */
+    --paper: oklch(19% 0.012 70); --rule: oklch(34% 0.015 70); --ink: oklch(91% 0.015 85); --ink-2: oklch(72% 0.015 80);
+    --ink-3: oklch(54% 0.015 75); --seal: oklch(70% 0.16 38); --seal-soft: oklch(70% 0.16 38 / 0.2); --seal-ink: oklch(86% 0.08 45); } }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
-  body { display: flex; flex-direction: column; font: 16px/1.6 system-ui, -apple-system, "PingFang SC", sans-serif;
-         color: var(--fg); background: var(--bg); padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-  header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-  header h1 { font-size: 16px; margin: 0; flex: 1; font-weight: 600; }
-  #status { font-size: 13px; color: var(--dim); }
-  #status.live::before { content: "● "; color: #16a34a; }
-  #status.down::before { content: "● "; color: #dc2626; }
-  main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 14px; }
-  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; overflow-y: auto; }
-  section h2 { font-size: 12px; font-weight: 500; color: var(--dim); margin: 0 0 4px; }
-  #interp { flex: 3; font-size: 20px; line-height: 1.7; }
-  #source { flex: 2; font-size: 15px; color: var(--dim); }
-  #source .now { color: var(--fg); opacity: .75; }
-  footer { padding: 10px 14px 14px; border-top: 1px solid var(--line); }
-  #start { width: 100%; padding: 14px; font-size: 17px; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 10px; }
-  #channels { display: none; gap: 8px; }
-  #channels button { flex: 1; padding: 12px 4px; font-size: 15px; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
-  #channels button.on { color: #fff; background: var(--accent); border-color: var(--accent); }
-  #hint { font-size: 12px; color: var(--dim); margin: 8px 0 0; text-align: center; }
+  html { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: clamp(16px, 0.5vw + 14px, 19px); }
+  body { display: flex; flex-direction: column; max-width: 76rem; margin: 0 auto;
+         padding: max(0.9rem, env(safe-area-inset-top)) clamp(1.1rem, 4vw, 3rem) max(0.9rem, env(safe-area-inset-bottom)); }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  :focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+  .label { font-family: var(--sans); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); margin: 0; }
+  :lang(zh) .label { letter-spacing: 0.08em; font-size: 0.74rem; }
+
+  header { display: flex; align-items: baseline; gap: 0.9rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--ink); }
+  header h1 { flex: 1; }
+  #status { font-family: var(--sans); font-size: 0.78rem; letter-spacing: 0.04em; color: var(--ink-2); text-align: right; }
+  #status::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.5em; border-radius: 50%; border: 1px solid var(--ink-3); vertical-align: 0.08em; }
+  #status.live { color: var(--ink); } #status.live::before { background: var(--seal); border-color: var(--seal); }
+  #status.down { color: var(--seal); }
+  #size { font-family: var(--serif); font-size: 1.05rem; line-height: 1; padding: 0.35rem 0.1rem 0.35rem 0.6rem; color: var(--ink-2); }
+  #size small { font-size: 0.72em; }
+
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .page { position: relative; min-height: 0; display: flex; flex-direction: column; padding-top: 0.8rem; }
+  /* the newest line sits at the bottom; older text scrolls up and can be read back */
+  .stream { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; display: flex; flex-direction: column; margin-top: 0.3rem;
+            -webkit-mask-image: linear-gradient(transparent, #000 30%); mask-image: linear-gradient(transparent, #000 30%); }
+  .stream::-webkit-scrollbar { display: none; }
+  .stream.back { --m: linear-gradient(transparent, #000 1.5rem, #000 calc(100% - 3.4rem), transparent calc(100% - 0.6rem)); -webkit-mask-image: var(--m); mask-image: var(--m); }
+  .stream .text { margin-top: auto; }
+  .stream p { margin: 0; overflow-wrap: anywhere; } .stream p + p { margin-top: 0.55em; }
+  .latest { position: absolute; left: 50%; bottom: 0.5rem; padding: 0.45rem 0.95rem; border-radius: 1.2rem; background: var(--ink); color: var(--paper);
+            font-family: var(--sans); font-size: 0.78rem; letter-spacing: 0.04em; white-space: nowrap;
+            opacity: 0; visibility: hidden; transform: translate(-50%, 0.5rem); transition: opacity 0.2s, transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), visibility 0s 0.2s; }
+  .stream.back ~ .latest { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition-delay: 0s; }
+  #interp { flex: 3; } #interp .label { color: var(--seal); }
+  #interp .stream { font-size: calc(clamp(1.3rem, 1.6vw + 0.9rem, 1.9rem) * var(--scale)); line-height: 1.5; }
+  #interp .now { background: var(--seal-soft); box-shadow: 0 0 0 0.12em var(--seal-soft); color: var(--seal-ink); }
+  #source { flex: 2; margin-top: 0.9rem; border-top: 1px solid var(--rule); }
+  #source .stream { font-size: calc(1.02rem * var(--scale)); line-height: 1.55; color: var(--ink-2); }
+  #source .now { color: var(--ink-3); }
+  .idle { color: var(--ink-3); font-style: italic; font-size: 0.8em; } :lang(zh) .idle { font-style: normal; }
+  .text:not(:empty) + .idle { display: none; }
+
+  footer { padding-top: 0.9rem; border-top: 1px solid var(--ink); margin-top: 0.9rem; }
+  #start { display: flex; align-items: center; justify-content: center; gap: 0.7rem; width: 100%; min-height: 3.4rem; font-size: 1.15rem;
+           background: var(--ink); color: var(--paper); border-radius: 1.7rem; transition: background 0.2s, transform 0.2s cubic-bezier(0.16, 1, 0.3, 1); }
+  #start:hover { background: var(--seal); } #start:active { transform: scale(0.98); }
+  #start svg { width: 0.9rem; height: 0.9rem; fill: currentColor; }
+  #channels { display: none; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: calc(-0.9rem - 1px); }
+  #channels button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-height: 3.4rem; padding: 0.5rem 0.3rem 0.55rem; font-size: 0.9rem; line-height: 1.2; color: var(--ink-2); border-top: 3px solid transparent; transition: color 0.2s, border-color 0.2s; }
+  #channels button + button { box-shadow: -1px 0 0 var(--rule); }
+  #channels button.on { color: var(--seal); border-top-color: var(--seal); }
+  /* what is leaving the loudspeaker right now: dots in a pause, bars while there is sound */
+  #level { display: flex; align-items: center; gap: 3px; height: 0.9rem; margin-bottom: 0.2rem; }
+  #level i { width: 2px; height: 100%; border-radius: 1px; background: currentColor; transform: scaleY(0.14); transition: transform 0.09s linear; }
+  #hint { font-family: var(--sans); font-size: 0.74rem; line-height: 1.45; color: var(--ink-3); margin: 0.7rem 0 0; text-align: center; }
+
+  @media (min-width: 52rem) and (min-height: 30rem) {   /* a laptop or a tablet on its side: the two texts side by side, as on the demo page */
+    main { flex-direction: row; gap: clamp(1.5rem, 3vw, 2.5rem); }
+    #source { order: -1; flex: 1; margin-top: 0; border-top: 0; }
+    #interp { flex: 1; border-left: 1px solid var(--rule); padding-left: clamp(1.5rem, 3vw, 2.5rem); }
+    #source .stream { font-size: calc(clamp(1.15rem, 1.2vw + 0.6rem, 1.5rem) * var(--scale)); }
+    footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(1.5rem, 3vw, 2.5rem); align-items: center; }
+    #hint { text-align: left; margin: 0; order: -1; } #channels { margin-top: calc(-0.9rem - 1px); }
+  }
+  /* ?stage : subtitles for the hall's screen. Nothing to press, readable from the back row; ?stage=both adds the original */
+  .stage { cursor: none;
+    --paper: oklch(19% 0.012 70); --rule: oklch(34% 0.015 70); --ink: oklch(91% 0.015 85); --ink-2: oklch(72% 0.015 80);
+    --ink-3: oklch(54% 0.015 75); --seal: oklch(70% 0.16 38); --seal-soft: oklch(70% 0.16 38 / 0.2); --seal-ink: oklch(86% 0.08 45); }
+  .stage body { max-width: none; padding: 5vh 6vw; }
+  .stage footer, .stage h1, .stage #size, .stage .label, .stage .latest, .stage #status:not(.down), .stage:not(.both) #source { display: none; }
+  .stage header { border: 0; padding: 0; justify-content: flex-end; }
+  .stage main { flex-direction: column; gap: 0; }
+  .stage .page { padding: 0; } .stage .stream { overflow: hidden; margin: 0; }
+  .stage #interp { flex: 3; border: 0; padding: 0; }
+  .stage #interp .stream { font-size: calc(min(4.2vw, 8.4vh) * var(--scale)); line-height: 1.38; }
+  .stage #source { order: 1; flex: 1; margin-top: 3vh; padding-top: 2vh; border-top: 1px solid var(--rule); }
+  .stage #source .stream { font-size: calc(min(2.1vw, 4.2vh) * var(--scale)); line-height: 1.45; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<header><h1 data-t="title">同声传译</h1><span id="status"></span></header>
+<header>
+  <h1 class="label">Dragoman</h1>
+  <span id="status" role="status"></span>
+  <button id="size" data-ta="size"><small>A</small>A</button>
+</header>
 <main>
-  <section id="interp"><h2 data-t="interp">译文</h2><div id="interpText"></div></section>
-  <section id="source"><h2 data-t="source">原文</h2><div><span id="sourceDone"></span><span id="sourceNow" class="now"></span></div></section>
+  <section id="interp" class="page">
+    <h2 class="label" data-t="interp">译文</h2>
+    <div class="stream" aria-live="polite"><div class="text"></div><p class="idle" data-t="waiting">等讲者开口。</p></div>
+    <button class="latest" data-t="latest">回到最新</button>
+  </section>
+  <section id="source" class="page">
+    <h2 class="label" data-t="source">原文</h2>
+    <div class="stream"><div class="text"></div></div>
+    <button class="latest" data-t="latest">回到最新</button>
+  </section>
 </main>
 <footer>
-  <button id="start" data-t="start">开始收听</button>
+  <button id="start"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 0.5v9l8-4.5z"/></svg><span id="startText" data-t="start">开始收听</span></button>
   <div id="channels">
     <button data-ch="interp" class="on" data-t="chInterp">听译音</button>
     <button data-ch="source" data-t="chSource">听原声</button>
@@ -49,7 +124,7 @@
 "use strict";
 // Plain http on a LAN is not a secure context: no AudioWorklet, no WebCodecs, no wake lock.
 // So: mu-law frames over a WebSocket, upsampled by an integer factor and scheduled as buffers.
-const OUT = 48000, CUSHION = 0.25, MAX_AHEAD = 3.0, KEEP = 400;
+const OUT = 48000, CUSHION = 0.25, MAX_AHEAD = 3.0, PARA = 320, PARAS = 400;
 const MU = new Float32Array(256);
 for (let i = 0; i < 256; i++) {
   const u = ~i & 0xff, mag = ((((u & 0x0f) << 3) + 132) << ((u >> 4) & 7)) - 132;
@@ -61,18 +136,23 @@ const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
   title: "同声传译", interp: "译文", source: "原文", start: "开始收听", chInterp: "听译音", chSource: "听原声",
   chNone: "只看字幕", hint: "请戴耳机。锁屏后声音可能中断，收听时请保持屏幕常亮。",
   idle: "未连接", connecting: "连接中…", down: "已断开，正在重连…", denied: "口令不对：请用主持人给的完整网址打开",
-  stopped: "同传已停止",
+  stopped: "同传已停止", waiting: "等讲者开口。", size: "字号", latest: "回到最新 ↓", resume: "点这里恢复声音",
 } : {
   title: "Live interpretation", interp: "Interpretation", source: "Original", start: "Start listening",
-  chInterp: "Interpretation", chSource: "Original sound", chNone: "Subtitles only",
+  chInterp: "Interpretation", chSource: "Original", chNone: "Text only",
   hint: "Use headphones. Sound may stop when the screen locks: keep it on while listening.",
   idle: "Not connected", connecting: "Connecting…", down: "Disconnected, reconnecting…",
   denied: "Wrong key: open the full address the host gave you", stopped: "The interpretation has stopped",
+  waiting: "Waiting for the speaker.", size: "Text size", latest: "Latest ↓", resume: "Tap to resume sound",
 };
 document.documentElement.lang = T.title === "同声传译" ? "zh-CN" : "en";
 for (const el of document.querySelectorAll("[data-t]")) el.textContent = T[el.dataset.t];
-const KEY = new URLSearchParams(location.search).get("key");   // set when the host asked for one (--key)
-let ctx = null, ws = null, channel = "interp", rates = { interp: 24000, source: 16000 };
+for (const el of document.querySelectorAll("[data-ta]")) el.setAttribute("aria-label", T[el.dataset.ta]);
+const QUERY = new URLSearchParams(location.search);
+const KEY = QUERY.get("key");   // set when the host asked for one (--key)
+const STAGE = QUERY.get("stage");
+if (STAGE !== null) document.documentElement.classList.add("stage", ...(STAGE === "both" ? ["both"] : []));
+let ctx = null, meter = null, ws = null, channel = "interp", rates = { interp: 24000, source: 16000 };
 let next = 0, last = 0, retry = 1000;
 
 function setStatus(text, cls) { $("status").textContent = text; $("status").className = cls || ""; }
@@ -92,25 +172,48 @@ function play(bytes) {
   }
   const node = ctx.createBufferSource();
   node.buffer = buf;
-  node.connect(ctx.destination);
+  node.connect(meter);
   node.start(next);
   next += buf.duration;
 }
 
-function tail(el, text) { el.textContent = text.length > KEEP ? "…" + text.slice(-KEEP) : text; el.parentElement.closest("section").scrollTop = 1e9; }
-let interpText = "", sourceDone = "";
-function show(ev) {
-  if (ev.kind === "interp") {
-    interpText += (interpText && !/[一-鿿]/.test(ev.text) ? " " : "") + ev.text;
-    tail($("interpText"), interpText);
-  } else if (ev.kind === "final") {
-    sourceDone += ev.text + " ";
-    tail($("sourceDone"), sourceDone);
-    $("sourceNow").textContent = "";
-  } else if (ev.kind === "partial") {
-    $("sourceNow").textContent = ev.text;
-    $("source").scrollTop = 1e9;
+/** One column of text: settled words, then the unit still changing. It follows the newest line until the reader scrolls back. */
+function column(page) {
+  const box = page.querySelector(".stream"), body = box.firstElementChild, now = document.createElement("span");
+  now.className = "now";
+  let done = null, stick = true;
+  const follow = () => { if (stick) box.scrollTop = box.scrollHeight; };
+  box.addEventListener("scroll", () => {
+    stick = box.scrollHeight - box.scrollTop - box.clientHeight < 32;
+    box.classList.toggle("back", !stick);
+  });
+  page.querySelector(".latest").onclick = () => { stick = true; box.classList.remove("back"); follow(); };
+  new ResizeObserver(follow).observe(body);   // a new line, a bigger type size, a turned phone
+  new ResizeObserver(follow).observe(box);
+  function paragraph() {   // a long stretch breaks at a sentence end, so that reading back has somewhere to land
+    if (done && !(done.length > PARA && /[.?!。？！]\s*$/.test(done.data))) return;
+    const p = body.appendChild(document.createElement("p"));
+    done = p.appendChild(document.createTextNode(""));
+    p.appendChild(now);
+    if (body.childElementCount > PARAS) body.firstElementChild.remove();
   }
+  return {
+    empty: () => !done,
+    settle(text) { paragraph(); done.appendData(text); },
+    current(text) { paragraph(); now.textContent = text; },
+    pending: () => now.textContent,
+  };
+}
+const interp = column($("interp")), source = column($("source"));
+function show(ev) {
+  if (ev.kind === "interp") {   // the phrase being spoken is marked, as on the demo page
+    const first = interp.empty();
+    interp.settle(interp.pending());
+    interp.current((first || /[一-鿿]/.test(ev.text) ? "" : " ") + ev.text);
+  } else if (ev.kind === "final") {
+    source.settle(ev.text + (/[一-鿿。，、？！]$/.test(ev.text) ? "" : " "));
+    source.current("");
+  } else if (ev.kind === "partial") source.current(ev.text);
 }
 
 function connect() {
@@ -125,7 +228,7 @@ function connect() {
       rates = ev.rates;
       retry = 1000;
       setStatus(`${ev.direction} → ${ev.target}`.toUpperCase(), "live");
-      if (!interpText) ev.recent.forEach(show);
+      if (interp.empty() && source.empty()) ev.recent.forEach(show);
     } else if (ev.kind === "error") setStatus(T.stopped, "down");
     else show(ev);
   };
@@ -137,23 +240,73 @@ function connect() {
   };
 }
 
+const level = document.createElement("span");
+level.id = "level";
+level.setAttribute("aria-hidden", "true");
+level.innerHTML = "<i></i><i></i><i></i><i></i>";
+const BANDS = [[1, 2], [2, 4], [4, 8], [8, 16]];   // 375 Hz a bin: where speech lives
+function drawLevel() {
+  if (document.hidden || !level.isConnected) return;
+  const bins = new Uint8Array(meter.frequencyBinCount);
+  meter.getByteFrequencyData(bins);
+  BANDS.forEach(([a, b], i) => {
+    let sum = 0;
+    for (let k = a; k < b; k++) sum += bins[k];
+    level.children[i].style.transform = `scaleY(${Math.max(0.14, Math.min(1, sum / (b - a) / 190)).toFixed(2)})`;
+  });
+}
+/** The browser can stop the sound behind our back (a call, a locked screen): say so, and offer the tap that brings it back. */
+function sound() {
+  const on = ctx.state === "running";
+  $("startText").textContent = T.resume;
+  $("start").style.display = on ? "none" : "";
+  $("channels").style.display = on ? "grid" : "none";
+}
 $("start").onclick = () => {
-  ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: OUT });
+  if (!ctx) {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: OUT });
+    meter = ctx.createAnalyser();
+    meter.fftSize = 128;
+    meter.smoothingTimeConstant = 0.6;
+    meter.connect(ctx.destination);
+    ctx.onstatechange = sound;
+    document.querySelector("#channels .on").prepend(level);
+    setInterval(drawLevel, 70);
+    $("start").style.display = "none";
+    $("channels").style.display = "grid";
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch: channel }));
+  }
   ctx.resume();
-  $("start").style.display = "none";
-  $("channels").style.display = "flex";
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch: channel }));
 };
 for (const b of document.querySelectorAll("#channels button")) {
   b.onclick = () => {
     channel = b.dataset.ch;
     next = 0;
     document.querySelectorAll("#channels button").forEach((x) => x.classList.toggle("on", x === b));
+    if (channel === "none") level.remove(); else b.prepend(level);
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch: channel }));
     if (ctx) ctx.resume();
   };
 }
-document.addEventListener("visibilitychange", () => { if (ctx && !document.hidden) ctx.resume(); });
+function awake() {   // only where the page is a secure context: the host's own machine driving the projector
+  if (STAGE !== null && navigator.wakeLock && !document.hidden) navigator.wakeLock.request("screen").catch(() => {});
+}
+document.addEventListener("visibilitychange", () => { if (ctx && !document.hidden) ctx.resume(); awake(); });
+awake();
+const SIZES = [1, 1.25, 1.55];
+let size = 0;
+try { size = SIZES.indexOf(Number(localStorage.getItem("dragoman.size"))) % SIZES.length; } catch (e) {}
+function resize(i) {
+  size = (i + SIZES.length) % SIZES.length;
+  document.documentElement.style.setProperty("--scale", SIZES[size]);
+  try { localStorage.setItem("dragoman.size", SIZES[size]); } catch (e) {}
+}
+resize(Math.max(size, 0));
+$("size").onclick = () => resize(size + 1);
+addEventListener("keydown", (e) => {   // the stage view has no button
+  if (e.key === "+" || e.key === "=") resize(Math.min(size + 1, SIZES.length - 1));
+  else if (e.key === "-") resize(Math.max(size - 1, 0));
+});
 setStatus(T.idle);
 connect();   // subtitles need no tap; sound starts with the button
 </script>

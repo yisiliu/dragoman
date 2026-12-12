@@ -1,13 +1,33 @@
 <!doctype html>
 <meta charset="utf-8">
 <style>
-  body { width: 260px; margin: 12px; font: 13px/1.5 system-ui, sans-serif; }
-  label { display: block; margin-top: 8px; }
-  select, input, button { width: 100%; box-sizing: border-box; font: inherit; padding: 4px; }
-  button { margin-top: 12px; padding: 6px; }
-  #status { margin-top: 8px; min-height: 1.5em; }
-  #status.error { color: #b00020; }
+  /* the demo page's paper, ink and vermilion (site/index.html) */
+  :root { color-scheme: light dark;
+    --paper: oklch(96.5% 0.012 85); --rule: oklch(82% 0.02 80); --ink: oklch(25% 0.02 60); --ink-2: oklch(46% 0.02 65); --seal: oklch(56% 0.19 33);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", serif;
+    --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
+  @media (prefers-color-scheme: dark) { :root {
+    --paper: oklch(19% 0.012 70); --rule: oklch(34% 0.015 70); --ink: oklch(91% 0.015 85); --ink-2: oklch(72% 0.015 80); --seal: oklch(70% 0.16 38); } }
+  * { box-sizing: border-box; }
+  body { width: 300px; margin: 0; padding: 16px 18px 14px; background: var(--paper); color: var(--ink); font: 15px/1.4 var(--serif); }
+  h1 { margin: 0 0 4px; padding-bottom: 10px; border-bottom: 1px solid var(--ink); font: 600 11px/1 var(--sans); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+  label { display: block; padding: 9px 0 8px; border-bottom: 1px solid var(--rule); }
+  label span { display: block; font: 600 10.5px/1.2 var(--sans); letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); margin-bottom: 2px; }
+  select, input { width: 100%; font: inherit; color: inherit; background: transparent; border: 0; padding: 2px 0; margin: 0 0 0 -1px; }
+  select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 16px;
+           background: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) right 6px top 55% / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink-2) 50%) right 1px top 55% / 5px 5px no-repeat; }
+  input { font-family: var(--sans); font-size: 13px; }
+  select:disabled, input:disabled { color: var(--ink-2); cursor: default; }
+  :focus-visible { outline: 2px solid var(--seal); outline-offset: 2px; }
+  button { display: block; width: 100%; margin-top: 14px; min-height: 42px; font: inherit; font-size: 16px; color: var(--paper); background: var(--ink); border: 0; border-radius: 21px; cursor: pointer; transition: background 0.2s; }
+  button:hover { background: var(--seal); }
+  button.busy { color: var(--ink); background: transparent; box-shadow: inset 0 0 0 1px var(--ink); }
+  button.busy:hover { color: var(--seal); box-shadow: inset 0 0 0 1px var(--seal); }
+  #status { margin-top: 9px; min-height: 1.4em; font: 12px/1.4 var(--sans); color: var(--ink-2); text-align: center; }
+  #status.live::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.5em; border-radius: 50%; background: var(--seal); vertical-align: 0.08em; }
+  #status.error { color: var(--seal); text-align: left; }
 </style>
+<h1>Dragoman</h1>
 <label><span data-i18n="direction"></span>
   <select id="direction">
     <option value="en-zh">EN → ZH</option>

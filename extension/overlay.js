@@ -4,13 +4,17 @@
   if (window["__dragomanOverlay"]) return;
   window["__dragomanOverlay"] = true;
 
+  // an ink plate with paper-coloured serif text, the phrase being spoken in vermilion: the demo page's look, readable over any video
   const box = document.createElement("div");
   box.style.cssText = [
-    "position:fixed", "left:50%", "bottom:8%", "transform:translateX(-50%)", "max-width:80%",
-    "z-index:2147483647", "padding:8px 16px", "border-radius:8px", "background:rgba(0,0,0,.75)",
-    "color:#fff", "font:500 22px/1.5 system-ui,sans-serif", "text-align:center",
-    "pointer-events:none", "display:none",
+    "position:fixed", "left:50%", "bottom:8%", "transform:translateX(-50%)", "max-width:min(80%,46em)", "width:max-content",
+    "z-index:2147483647", "padding:10px 20px 11px", "border-radius:3px", "background:rgba(28,24,20,.86)",
+    "color:#f3eee4", "font:400 24px/1.45 'Iowan Old Style','Palatino Linotype',Palatino,'Songti SC','Noto Serif CJK SC',serif",
+    "text-align:center", "text-wrap:balance", "pointer-events:none", "display:none",
   ].join(";");
+  const done = box.appendChild(document.createElement("span"));
+  const now = box.appendChild(document.createElement("span"));
+  now.style.color = "#ff9a7a";
   const home = () => (document.fullscreenElement || document.documentElement).appendChild(box);
   home();
   document.addEventListener("fullscreenchange", home);   // a fullscreen video hides everything outside it
@@ -29,12 +33,10 @@
     }
     if (msg.event.kind !== "interp") return;
     units.push(msg.event.text);
-    let text = units.join(/[一-鿿]/.test(msg.event.text) ? "" : " ");
-    while (text.length > 80 && units.length > 1) {   // keep about two lines
-      units.shift();
-      text = units.join(/[一-鿿]/.test(msg.event.text) ? "" : " ");
-    }
-    box.textContent = text;
+    const sep = /[一-鿿]/.test(msg.event.text) ? "" : " ";
+    while (units.join(sep).length > 80 && units.length > 1) units.shift();   // keep about two lines
+    done.textContent = units.length > 1 ? units.slice(0, -1).join(sep) + sep : "";
+    now.textContent = units[units.length - 1];
     box.style.display = "block";
     hide = setTimeout(() => {
       units = [];

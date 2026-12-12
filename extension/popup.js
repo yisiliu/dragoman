@@ -18,7 +18,8 @@ function render() {
   $("toggle").textContent = busy ? msg("stop") : msg("start");
   $("direction").disabled = $("voices").disabled = $("url").disabled = busy;   // fixed per connection
   $("status").textContent = said(state.error || "") || LABEL[state.status];
-  $("status").className = state.error ? "error" : "";
+  $("toggle").className = busy ? "busy" : "";
+  $("status").className = state.error ? "error" : state.status === "running" ? "live" : "";
 }
 
 async function settings() {

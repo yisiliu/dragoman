@@ -17,10 +17,11 @@
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
   --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   --gap: clamp(1rem, 2.4vw, 2.25rem);
+  --pad: clamp(1.25rem, 4vw, 3.5rem);
 }
 * { box-sizing: border-box; }
 html { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: clamp(16px, 0.55vw + 13px, 19px); }
-body { margin: 0; padding: clamp(1.25rem, 4vw, 3.5rem); max-width: 92rem; margin: 0 auto; }
+body { margin: 0; padding: var(--pad); max-width: 92rem; margin: 0 auto; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
 :focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
 .label { font-family: var(--sans); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
@@ -80,11 +81,11 @@ footer p { margin: 0 0 0.5rem; }
 
 @media (max-width: 52rem) {
   header, .pages, footer { grid-template-columns: minmax(0, 1fr); }
-  .programme { grid-template-columns: minmax(0, 1fr); }
-  .programme li + li button { padding: 0.7rem 0 0.8rem 0.8rem; border-left: 3px solid transparent; border-top: 1px solid var(--rule); margin-top: 0; }
-  .programme li:first-child button { padding: 0.7rem 0 0.8rem 0.8rem; border-left: 3px solid transparent; }
-  .programme li [aria-pressed="true"] { border-left-color: var(--seal); border-top-color: var(--rule); }
-  .programme li:first-child [aria-pressed="true"] { border-top-color: transparent; }
+  /* one row to swipe, the next title showing at the edge: stacked, five speeches pushed the player off the first screen */
+  .programme { display: flex; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-left: var(--pad); scrollbar-width: none;
+               margin: 0 calc(-1 * var(--pad)); padding: 0 var(--pad); }
+  .programme::-webkit-scrollbar { display: none; }
+  .programme li { flex: 0 0 min(70%, 15rem); scroll-snap-align: start; }
   .page + .page { border-left: 0; padding-left: 0; border-top: 1px solid var(--rule); padding-top: 1rem; }
   .page .stream { height: 9em; }
   .desk { grid-template-columns: auto minmax(0, 1fr); } .clock { grid-column: 1 / -1; text-align: left; }
@@ -190,6 +191,7 @@ function pick(i) {
   zhOut = d.pair.endsWith("中文");
   let done = ""; doneAt = d.heard.map(([, fin, text]) => { const was = done; if (fin) done += text + (/[ -~]$/.test(text) ? " " : ""); return was; });
   [...$("programme").children].forEach((li, k) => li.firstChild.setAttribute("aria-pressed", k === i));
+  $("programme").children[i].scrollIntoView({ block: "nearest", inline: "start" });
   const svg = $("lanes"); svg.setAttribute("viewBox", `0 0 ${d.dur} 100`); svg.replaceChildren();
   d.units.forEach((u, k) => {
     const add = (tag, at) => { const e = document.createElementNS(NS, tag); for (const n in at) e.setAttribute(n, at[n]); e.dataset.k = k; svg.append(e); };
@@ -229,6 +231,15 @@ function toggle() {
   else { a.pause(); b.pause(); }
 }
 function seek(t) { a.currentTime = b.currentTime = Math.max(0, Math.min(d.dur - 0.05, t)); draw(a.currentTime); }
+// the address names the speech and the second, so that one passage can be sent to somebody: #clouds@50
+function link() { history.replaceState(null, "", `#${d.id}${at >= 1 ? "@" + Math.floor(at) : ""}`); }
+function follow() {
+  const [, id, sec] = location.hash.match(/^#([\w-]+)(?:@(\d+))?$/) || [];
+  const i = DEMOS.findIndex(x => x.id === id);
+  if (i < 0 && d) return;
+  pick(Math.max(i, 0));
+  if (sec) seek(+sec);
+}
 function tick() {
   if (!a.paused) {
     if (Math.abs(b.currentTime - a.currentTime) > 0.12) b.currentTime = a.currentTime;   // keep the two files together
@@ -241,14 +252,14 @@ function tick() {
 DEMOS.forEach((x, i) => {
   const li = document.createElement("li");
   li.innerHTML = `<button aria-pressed="false"><span class="pair">${x.pair} · ${clock(x.dur)}</span><span class="title"></span><span class="sub"></span></button>`;
-  li.firstChild.onclick = () => { pick(i); toggle(); };
+  li.firstChild.onclick = () => { pick(i); link(); toggle(); };
   $("programme").append(li);
 });
 $("play").onclick = toggle;
 $("lang").onclick = () => { lang = lang === "en" ? "zh" : "en"; localStorage.setItem("lang", lang); chrome(); };
 $("mix").oninput = setMix;
-$("score").onclick = e => { const r = $("score").getBoundingClientRect(); seek((e.clientX - r.left) / r.width * d.dur); };
-for (const ev of ["play", "pause", "ended"]) a.addEventListener(ev, () => { if (ev === "ended") b.pause(); setIcon(); });
+$("score").onclick = e => { const r = $("score").getBoundingClientRect(); seek((e.clientX - r.left) / r.width * d.dur); link(); };
+for (const ev of ["play", "pause", "ended"]) a.addEventListener(ev, () => { if (ev === "ended") b.pause(); if (ev === "pause") link(); setIcon(); });
 addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON") return;
   if (e.code === "Space") { e.preventDefault(); toggle(); }
@@ -256,7 +267,8 @@ addEventListener("keydown", e => {
   if (e.code === "ArrowLeft") seek(a.currentTime - 5);
 });
 addEventListener("resize", () => draw(a.currentTime));
-pick(0); tick();
+addEventListener("hashchange", follow);
+follow(); tick();
 </script>
 </body>
 </html>
