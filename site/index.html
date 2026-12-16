@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dragoman — listen to it interpret</title>
+<title>Dragoman: demos from different settings</title>
 <style>
 :root {
   --paper: oklch(96.5% 0.012 85);
@@ -151,34 +151,34 @@ const a = $("a"), b = $("b"), NS = "http://www.w3.org/2000/svg";
 let d, doneAt, zhOut, cur = -1, at = 0;
 const T = {
   en: {
-    switch: "中文", kicker: "Dragoman · simultaneous interpretation on one laptop",
-    h1: "Hear it interpret, <em>as it happened.</em>",
+    switch: "中文", kicker: "Dragoman · an interpreter that runs on one laptop",
+    h1: "Demos from <em>different settings</em>",
     speaker: "Speaker", interpreter: "Interpreter", lagnote: "seconds behind the speaker", said: "said", interpreted: "interpreted",
-    heard: "Heard", spoken: "Spoken",
-    pipeline: '<a href="https://github.com/yisiliu/dragoman">Source and measurements</a>',
+    heard: "Transcript", spoken: "Translation",
+    pipeline: '<a href="https://github.com/yisiliu/dragoman">Code and numbers</a>',
     spec: [
-      ["Machine", "MacBook Pro, M3 Max, 128 GB"],
-      ["Recognition", "Nemotron 0.6B, fp32, 560 ms chunks (English) · X-ASR Zipformer, 480 ms chunks (Chinese) · CPU"],
-      ["Translation", "Hy-MT2 30B-A3B, 3B active, Q4_K_M · GPU · 0.1–0.23 s a call"],
-      ["Voice", "Qwen3-TTS 1.7B, 8-bit · GPU · first sound 0.35 s after the text"],
-      ["Delay", "median 2.4 s behind the speaker Chinese → English, 4.2–4.8 s English → Chinese"],
-      ["Memory", "24 GB: translation 18, voice 3.6, recognition 2.2"],
+      ["Machine", "MacBook Pro M3 Max, 128 GB"],
+      ["Listening", "Nemotron 0.6B for English, X-ASR for Chinese, on the CPU"],
+      ["Translating", "Hy-MT2 30B, 0.1–0.23 s a call"],
+      ["Speaking", "Qwen3-TTS 1.7B, sound 0.35 s after the text"],
+      ["Delay", "about 2.8 s Chinese → English, 4.2 s English → Chinese"],
+      ["Memory", "24 GB"],
     ],
     file: "Source", play: "Play", pause: "Pause",
   },
   zh: {
-    switch: "English", kicker: "Dragoman · 一台笔记本上的同声传译",
-    h1: "听它同传，<em>原样重放。</em>",
-    speaker: "讲者", interpreter: "译员", lagnote: "秒 · 落后于讲者", said: "原话", interpreted: "译音",
-    heard: "听到的原话", spoken: "译出的话",
-    pipeline: '<a href="https://github.com/yisiliu/dragoman">源码和实测数据</a>',
+    switch: "English", kicker: "Dragoman · 一台笔记本就能跑的同传",
+    h1: "不同场景的 <em>Demo</em>",
+    speaker: "讲者", interpreter: "译员", lagnote: "比讲者延迟几秒", said: "原话", interpreted: "译音",
+    heard: "转录", spoken: "转译",
+    pipeline: '<a href="https://github.com/yisiliu/dragoman">源码和数据</a>',
     spec: [
-      ["机器", "MacBook Pro，M3 Max，128 GB"],
-      ["识别", "Nemotron 0.6B，fp32，560 ms 分块（英）· X-ASR Zipformer，480 ms 分块（中）· CPU"],
-      ["翻译", "Hy-MT2 30B-A3B，激活 3B，Q4_K_M · GPU · 每次 0.1–0.23 秒"],
-      ["语音", "Qwen3-TTS 1.7B，8 bit · GPU · 拿到文字后 0.35 秒出声"],
-      ["延迟", "落后讲者中位 2.4 秒（中→英），4.2–4.8 秒（英→中）"],
-      ["内存", "24 GB：翻译 18，语音 3.6，识别 2.2"],
+      ["机器", "MacBook Pro M3 Max，128 GB"],
+      ["听", "英文用 Nemotron 0.6B，中文用 X-ASR，都在 CPU 上"],
+      ["译", "Hy-MT2 30B，每次 0.1–0.23 秒"],
+      ["说", "Qwen3-TTS 1.7B，拿到文字 0.35 秒后出声"],
+      ["延迟", "中→英约 2.8 秒，英→中约 4.2 秒"],
+      ["内存", "24 GB"],
     ],
     file: "出处", play: "播放", pause: "暂停",
   },

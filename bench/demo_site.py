@@ -20,34 +20,34 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT, SITE = os.path.join(HERE, "demo-out"), os.path.join(HERE, "..", "site")
 COMMONS = "https://commons.wikimedia.org/wiki/File:"
 
-PRESET = dict(en="", zh="")   # a preset voice: nothing to disclose on the page (site/README.md says which)
+# the note beside every recording: whose voice the interpreter speaks with
+CLONED = dict(en="The translated speech is in a clone of the speaker's voice.", zh="转译的语音是克隆的讲者声音。")
+
 
 # stem: the demo.py run in demo-out/. The excerpts are cut from the files named in `link`
 # (seconds given in `cut`), at pauses.
 DEMOS = [
-    dict(id="moon", stem="moon.clone", pair="English → 中文", cut="477.0-584.8",
-         voice=dict(en="Kennedy never said this in Chinese: the voice is this software's copy of his, made from 14 seconds of the same recording.",
-                    zh="肯尼迪没有用中文说过这些话：这个声音是本软件用同一段录音里的 14 秒仿出来的。"),
+    dict(id="moon", stem="moon.clone", pair="English → 中文", cut="477.0-584.8", voice=CLONED,
          title=dict(en="We choose to go to the Moon", zh="我们选择登月"),
          sub=dict(en="John F. Kennedy at Rice University, 12 September 1962", zh="肯尼迪在莱斯大学的演讲，1962 年 9 月 12 日"),
          credit=dict(en="Recording: NASA, public domain.", zh="录音：NASA，公有领域。"),
          link=COMMONS + "President_Kennedys_Speech_at_Rice_University.wav"),
-    dict(id="clouds", stem="clouds", pair="中文 → English", cut="872.8-975.9", voice=PRESET,
+    dict(id="clouds", stem="clouds.clone", pair="中文 → English", cut="872.8-975.9", voice=CLONED,
          title=dict(en="The cloud is on the ground", zh="云不在云上"),
          sub=dict(en="Huang Sunquan opening the 10th Annual Conference of Network Society", zh="黄孙权，第十届网络社会年会开幕致辞"),
          credit=dict(en="Recording: Institute of Network Society, China Academy of Art.", zh="录音：中国美术学院网络社会研究所。"),
          link="https://www.youtube.com/watch?v=693TaSItizk"),
-    dict(id="lowlife", stem="lowlife", pair="中文 → English", cut="1289.3-1423.0", voice=PRESET,
+    dict(id="lowlife", stem="lowlife.clone", pair="中文 → English", cut="1289.3-1423.0", voice=CLONED,
          title=dict(en="High tech, low life", zh="高科技，低生活"),
          sub=dict(en="Chen Qiufan on Chinese cyberpunk, at a science-fiction writing camp", zh="陈楸帆讲中国赛博朋克，科幻写作营"),
          credit=dict(en="Recording: Institute of Network Society, China Academy of Art.", zh="录音：中国美术学院网络社会研究所。"),
          link="https://www.youtube.com/watch?v=5xhONUQnlfE"),
-    dict(id="phones", stem="phones", pair="English → 中文", cut="86.9-206.9", voice=PRESET,
+    dict(id="phones", stem="phones.clone", pair="English → 中文", cut="86.9-206.9", voice=CLONED,
          title=dict(en="Two telephones and a wall of notes", zh="两部电话和一墙纸条"),
          sub=dict(en="Lee Felsenstein at the 8th Annual Conference of Network Society", zh="Lee Felsenstein，第八届网络社会年会"),
          credit=dict(en="Recording: Institute of Network Society, China Academy of Art.", zh="录音：中国美术学院网络社会研究所。"),
          link="https://www.youtube.com/watch?v=TT66E1IhTZY"),
-    dict(id="scanner", stem="scanner", pair="English → 中文", cut="563.2-642.6", voice=PRESET,
+    dict(id="scanner", stem="scanner.clone", pair="English → 中文", cut="563.2-642.6", voice=CLONED,
          title=dict(en="Four thousand books a day", zh="每天四千本书"),
          sub=dict(en="Brewster Kahle showing the Internet Archive to the 7th Annual Conference", zh="Brewster Kahle 带第七届网络社会年会参观 Internet Archive"),
          credit=dict(en="Recording: Institute of Network Society, China Academy of Art.", zh="录音：中国美术学院网络社会研究所。"),

@@ -6,7 +6,7 @@
 
 Fully local **simultaneous speech interpretation** for Apple Silicon: Chinese ↔ English, and Spanish as the first added language (English ↔ Spanish, Chinese ↔ Spanish; measured far less, see below). Speech goes in and the interpretation comes out as speech, in a cloned or preset voice, while the speaker is still talking. Every model runs on the machine; nothing is sent to a cloud service.
 
-**[Hear it interpret](https://yisiliu.github.io/dragoman/)**: four recordings, among them Kennedy's Moon speech, interpreted once in real time and replayed in the browser with the delay of every phrase, mistakes included.
+**[Hear it interpret](https://yisiliu.github.io/dragoman/)**: five real talks, among them Kennedy's Moon speech, each interpreted once in real time in a copy of the speaker's own voice; the page shows the delay of every phrase, mistakes included.
 
 ```
 audio → VAD + streaming ASR → LocalAgreement policy → translation (Hy-MT2) → voice-clone TTS → audio

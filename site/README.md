@@ -25,7 +25,7 @@ used here with its agreement. They are not openly licensed: ask the institute be
 
 ## Voices
 
-In `moon` the interpreter speaks with a synthetic copy of Kennedy's voice, made by the same model
-from 14 seconds of the same recording (`demo.py --clone-audio`). He never spoke these words in
-Chinese, and the page says so next to the recording. In the other four the interpreter speaks with
-a preset voice of Qwen3-TTS, not a copy of the speaker's.
+In every demo the interpreter speaks with a synthetic copy of the speaker's own voice, made by the
+same model from a few seconds of the same recording (`demo.py --clone-audio`: 14 seconds for `moon`,
+12 for the others). None of the speakers said these words in the other language; the page says
+next to each recording that the voice is a clone.
