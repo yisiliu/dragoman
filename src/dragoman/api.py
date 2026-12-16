@@ -93,7 +93,8 @@ class LiveInterpreter:
         self._session = LaSession(
             self._mt, self.pair, cfg["holdback"], cfg["idle_sec"], cfg["speak_units"], cfg["min_growth"],
             eager=cfg["speak_eager"],
-            queued=lambda: float("inf") if self._tts.busy() else self.mixer.backlog())
+            queued=lambda: float("inf") if self._tts.busy() else self.mixer.backlog(),
+            carry_max=cfg["carry_max"], gate=cfg["gate"])
         self._quit = threading.Event()
         # the recognizer counts its own samples from 0: its times are shifted to where this session's clock is
         self._thread = threading.Thread(target=self._controller, daemon=True,
@@ -276,6 +277,6 @@ class LiveInterpreter:
                 if ev["type"] == "partial":
                     self._say(session.on_partial(ev["text"], ev["src"]))
                 else:
-                    self._say(session.on_final(ev["text"], ev["src"]))
+                    self._say(session.on_final(ev["text"], ev["src"], soft=ev.get("soft", False)))
         if not quit.is_set():
             self._say(session.on_tick(float("inf")))

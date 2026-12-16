@@ -27,9 +27,10 @@ import time
 import numpy as np
 import soundfile as sf
 
+import mt_candidates
 from dragoman.config import ASR_TUNING, MT_URL, PRODUCT, by_direction
 from dragoman.langs import choices, pair, spaced, tag
-from latency import chrf, laal, tokens
+from latency import chrf, laal, tokens, yaal
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench-data")
 FLEURS = {"en": "en_us", "zh": "cmn_hans_cn", "es": "es_419"}
@@ -153,6 +154,9 @@ class CachedMt:
     def pieces(self, text):
         return self._get(["pieces", text], lambda: self.mt.pieces(text))
 
+    def stop_prob(self, source):
+        return self._get(["stop", source], lambda: self.mt.stop_prob(source))
+
     def save(self):
         if self.new:
             json.dump(self.cache, open(self.path, "w"), ensure_ascii=False)
@@ -205,7 +209,9 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
         at = [0.0]  # when the controller started on the event being handled
         eager = (int(cfg.get("eager_units", cfg["speak_eager"][0])), cfg.get("eager_within", cfg["speak_eager"][1]))
         sess = LaSession(mt, direction, int(cfg["holdback"]), cfg["idle_sec"], speak, cfg.get("min_growth", 0),
-                         eager=eager, queued=lambda: tts.busy_until() - at[0])
+                         eager=eager, queued=lambda: tts.busy_until() - at[0], carry_max=int(cfg.get("carry_max", 0)),
+                         resume=bool(cfg.get("resume", 0)), gate=float(cfg.get("gate", 0)),
+                         hold_sec=float(cfg.get("hold_sec", 0)), src_hold=int(cfg.get("src_hold", 0)))
         said, ready = [], []
         for name in ("update", "idle"):  # the text increments, for the text-level metrics
             inner = getattr(sess.la, name)
@@ -242,7 +248,7 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
                     continue  # superseded while the controller was busy
                 step(ev[1], lambda: sess.on_partial(ev[2], ev[1]))
             elif ev[0] == "final":
-                step(ev[1], lambda: sess.on_final(ev[2], ev[1]))
+                step(ev[1], lambda: sess.on_final(ev[2], ev[1], soft=len(ev) > 4 and ev[4] == "pause"))
         ticks(prev, prev + 3.0)
     elif policy == "t3po":
         from t3po_policy import T3po
@@ -291,13 +297,16 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
     return out, units
 
 
-def score(direction, manifest, trace, emitted, units=()):
+def score(direction, manifest, trace, emitted, units=(), groups=None):
+    """`groups`: the emitted events of each utterance, attributed by content (reseg.regroup). Without it they are
+    attributed by the clock: an event belongs to the utterance in whose window it was triggered, which on continuous
+    speech puts the end of a translation into the next sentence."""
     import jiwer
     tgt = pair(direction).target
     rows = []
     for k, u in enumerate(manifest):
         end = manifest[k + 1]["start"] if k + 1 < len(manifest) else float("inf")
-        mine = [e for e in emitted if u["start"] <= e[1] < end]
+        mine = groups[k] if groups is not None else [e for e in emitted if u["start"] <= e[1] < end]
         hyp = (" " if spaced(tgt) else "").join(e[2] for e in mine)
         delays = [e[0] - u["start"] for e in mine for _ in tokens(e[2], tgt)]
         ideal = [e[1] - u["start"] for e in mine for _ in tokens(e[2], tgt)]  # as if MT took no time
@@ -306,6 +315,7 @@ def score(direction, manifest, trace, emitted, units=()):
         rows.append(dict(id=u["id"], laal=laal(delays, u["dur"], len(tokens(u["ref"], tgt))),
                          slaal=laal(heard, u["dur"], len(tokens(u["ref"], tgt))),
                          laal_nca=laal(ideal, u["dur"], len(tokens(u["ref"], tgt))),
+                         yaal=yaal(delays, u["dur"], len(tokens(u["ref"], tgt))),
                          chrf=chrf(hyp, u["ref"]), hyp=hyp, ref=u["ref"],
                          first=min(delays) if delays else None, dur=u["dur"]))
     # ASR error over the whole stream: utterance boundaries in the trace need not match the files'
@@ -327,8 +337,11 @@ def main():
     ap.add_argument("--asr", default=None, help="ASR model dir name under <models dir>/asr "
                                                 "(record: use it; run: replay the trace recorded with it)")
     ap.add_argument("--mt-url", default=MT_URL)
-    ap.add_argument("--mt-style", choices=["qwen", "hymt"], default="hymt")
+    ap.add_argument("--mt-style", choices=["qwen", "hymt"] + mt_candidates.STYLES, default="hymt",
+                    help="hymt / qwen: MtClient's own; the rest are the candidates in mt_candidates.py")
     ap.add_argument("--tag", default="", help="label for this run's result file")
+    ap.add_argument("--by-time", action="store_true", help="attribute output to utterances by the clock, as every run before "
+                    "2026-12-14 did, instead of by content (reseg.py)")
     ap.add_argument("--mt-cache", action="store_true", help="reuse recorded MT answers and their timings (CachedMt)")
     ap.add_argument("--glossary", default=None, help="source<TAB>target file (src/dragoman/glossary.py): record = hotwords for the recognizer, "
                                                      "written to <stem>.<asr>-hot.trace.jsonl; run = terminology for the MT")
@@ -352,6 +365,8 @@ def main():
     from dragoman.glossary import load
     mt = MtClient(args.mt_url + "/v1/chat/completions", style=args.mt_style, context=args.context,
                   glossary=load(args.glossary) if args.glossary else ())
+    if args.mt_style in mt_candidates.STYLES:
+        mt = mt_candidates.make(args.mt_style, args.mt_url + "/v1/chat/completions")
     if args.policy == "t3po":  # the model is policy and translator at once; --set tau=0.94 picks the operating point
         from t3po_policy import T3poClient
         mt = T3poClient(args.mt_url + "/v1/chat/completions", tau=float(params.get("tau", 0.0)))
@@ -365,12 +380,25 @@ def main():
         emitted, units = simulate(args.direction, trace, args.policy, params, mt, args.asr)
     if hasattr(mt, "save"):
         mt.save()
-    rows, asr_err = score(args.direction, manifest, trace, emitted, units if args.policy != "oracle" else ())
+    groups = None
+    if args.policy != "oracle" and not args.by_time:
+        from reseg import regroup
+        # the same MT's translations of the gold transcript: where the stream is cut, never what it is scored against
+        path = f"{DATA}/anchors/{stem}.{args.mt_style}.json"
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        anchors = json.load(open(path)) if os.path.exists(path) else {}
+        todo = [u["src_raw"] for u in manifest if u["src_raw"] not in anchors]   # keyed by the text: a set can grow
+        if todo:
+            anchors.update({t: mt.translate_prefix(args.direction, "", "", t, "", True) for t in todo})
+            json.dump(anchors, open(path, "w"), ensure_ascii=False)
+        groups = regroup(emitted, [anchors[u["src_raw"]] for u in manifest], spaced(pair(args.direction).target))
+    rows, asr_err = score(args.direction, manifest, trace, emitted, units if args.policy != "oracle" else (), groups)
     scored = [r for r in rows if r["laal"] is not None]
     label = f"{args.policy} {args.tag} {params or ''}".strip()
     print(f"[{tstem}] {label}: LAAL {statistics.mean(r['laal'] for r in scored):.2f}s "
           f"(median {statistics.median(r['laal'] for r in scored):.2f}, "
-          f"policy-only {statistics.mean(r['laal_nca'] for r in scored):.2f})  "
+          f"policy-only {statistics.mean(r['laal_nca'] for r in scored):.2f}, "
+          f"every word {statistics.mean(r['yaal'] for r in scored):.2f}, by {'time' if groups is None else 'content'})  "
           f"chrF {chrf(''.join(r['hyp'] for r in rows), ''.join(r['ref'] for r in rows)):.1f} "
           f"(per-utt {statistics.mean(r['chrf'] for r in rows):.1f})  "
           f"ASR {'WER' if spaced(pair(args.direction).source) else 'CER'} {100 * asr_err[0]:.1f}% ({100 * asr_err[1]:.1f}% without numbers)  "
@@ -390,6 +418,9 @@ def main():
     os.makedirs(f"{DATA}/runs", exist_ok=True)
     name = f"{tstem}.{args.policy}.{args.tag}." + "_".join(f"{k}{v}" for k, v in sorted(params.items()))
     json.dump(rows, open(f"{DATA}/runs/{name.rstrip('.')}.json", "w"), ensure_ascii=False, indent=1)
+    # the stream itself, for scorers that cut it their own way: [emit time, trigger time, text], plus spoken units
+    json.dump(dict(emitted=[list(e[:3]) for e in emitted], units=list(units)),
+              open(f"{DATA}/runs/{name.rstrip('.')}.events.json", "w"), ensure_ascii=False)
 
 
 if __name__ == "__main__":

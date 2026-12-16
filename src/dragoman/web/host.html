@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dragoman · Host</title>
+<style>
+  /* the listener page's paper, ink and vermilion (listen.html); no web fonts: the hall may have no internet */
+  :root { color-scheme: light dark;
+    --paper: oklch(96.5% 0.012 85); --rule: oklch(82% 0.02 80); --ink: oklch(25% 0.02 60); --ink-2: oklch(46% 0.02 65);
+    --ink-3: oklch(63% 0.02 70); --seal: oklch(56% 0.19 33); --seal-soft: oklch(56% 0.19 33 / 0.16); --seal-ink: oklch(34% 0.12 33);
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+    --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+    --gap: clamp(1.5rem, 3.5vw, 3.5rem); }
+  @media (prefers-color-scheme: dark) { :root {
+    --paper: oklch(19% 0.012 70); --rule: oklch(34% 0.015 70); --ink: oklch(91% 0.015 85); --ink-2: oklch(72% 0.015 80);
+    --ink-3: oklch(54% 0.015 75); --seal: oklch(70% 0.16 38); --seal-soft: oklch(70% 0.16 38 / 0.2); --seal-ink: oklch(86% 0.08 45); } }
+  * { box-sizing: border-box; }
+  html { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: clamp(16px, 0.45vw + 13px, 19px); }
+  body { margin: 0 auto; max-width: 84rem; min-height: 100vh; padding: clamp(1.1rem, 3.5vw, 3rem); display: flex; flex-direction: column; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+  .label { font-family: var(--sans); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); margin: 0; }
+  :lang(zh) .label { letter-spacing: 0.08em; font-size: 0.74rem; }
+
+  header { display: flex; align-items: baseline; gap: 0.9rem; padding-bottom: 0.7rem; border-bottom: 1px solid var(--ink); }
+  header h1 { flex: 1; }
+  #status { font-family: var(--sans); font-size: 0.78rem; letter-spacing: 0.04em; color: var(--ink-2); }
+  #status::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; margin-right: 0.5em; border-radius: 50%; border: 1px solid var(--ink-3); vertical-align: 0.08em; }
+  #status.live { color: var(--ink); } #status.live::before { background: var(--seal); border-color: var(--seal); }
+  #status.down { color: var(--seal); }
+  #alarm { display: none; margin: 0; padding: 0.8rem 0; border-bottom: 1px solid var(--seal); color: var(--seal); font-size: 1.05rem; }
+  #alarm.on { display: block; }
+
+  main { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--gap); padding-top: 1.4rem; }
+  /* the way in: what the host holds up, or puts on the screen before the talk */
+  #join .code { display: block; width: min(100%, 24rem); border-radius: 2px; overflow: hidden; margin-top: 0.7rem; }
+  #join .code svg { display: block; width: 100%; height: auto; }
+  #join .code:empty { display: none; }
+  #address { display: block; margin: 1rem 0 0.3rem; font-size: clamp(1.25rem, 1.5vw + 0.7rem, 1.9rem); line-height: 1.2; overflow-wrap: anywhere; user-select: all; text-decoration: none; }
+  #join p { margin: 0; color: var(--ink-2); font-size: 0.9rem; line-height: 1.5; max-width: 26em; }
+  .acts { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; margin-top: 1rem; font-family: var(--sans); font-size: 0.82rem; }
+  .acts a, .acts button { color: var(--seal); text-decoration: none; border-bottom: 1px solid currentColor; padding-bottom: 1px; }
+  .acts a:hover, .acts button:hover { color: var(--ink); }
+
+  dl { margin: 0; }
+  dl > div { padding: 0.9rem 0 1.1rem; border-bottom: 1px solid var(--rule); }
+  dl > div:first-child { padding-top: 0; }
+  dd { margin: 0.35rem 0 0; }
+  #count { font-size: clamp(3.2rem, 6vw, 5.2rem); line-height: 0.95; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .note { font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); margin-top: 0.45rem; font-variant-numeric: tabular-nums; }
+  .note.warn { color: var(--seal); }
+  .what { font-size: 1.15rem; line-height: 1.3; }
+  /* a level: -60 dB at the left end, full scale at the right; the last tenth is too hot */
+  .meter { position: relative; height: 0.5rem; margin-top: 0.7rem; background: linear-gradient(90deg, var(--rule) 90%, var(--seal-soft) 90%); overflow: hidden; }
+  .meter i { position: absolute; inset: 0; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.12s linear; }
+  .meter.hot i { background: var(--seal); }
+
+  /* the settings: what used to be the command's arguments. A ruled list, each row a label and its control */
+  #set { margin-top: 1.6rem; }
+  #set > h2 { padding-bottom: 0.6rem; border-bottom: 1px solid var(--ink); }
+  .rows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--gap); }
+  .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); align-items: center; gap: 1rem; min-height: 3.1rem; padding: 0.35rem 0; border-bottom: 1px solid var(--rule); }
+  .row > label, .row > .label { font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); letter-spacing: 0.02em; text-transform: none; font-weight: 400; }
+  .field { display: flex; align-items: center; gap: 0.8rem; min-width: 0; }
+  select, input[type="text"] { flex: 1; min-width: 0; font: inherit; font-size: 1.02rem; color: var(--ink); background: none; border: 0; border-radius: 0; padding: 0.3rem 0; }
+  select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 1.2rem; text-overflow: ellipsis;
+           background: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%) right 0.35rem center / 0.36rem 0.36rem no-repeat,
+                       linear-gradient(-45deg, transparent 50%, var(--ink-2) 50%) right 0 center / 0.36rem 0.36rem no-repeat; }
+  select:disabled { color: var(--ink-3); cursor: default; }
+  input[type="text"] { border-bottom: 1px solid transparent; }
+  input[type="text"]:focus { outline: none; border-bottom-color: var(--seal); }
+  input::placeholder { color: var(--ink-3); font-style: italic; } :lang(zh) input::placeholder { font-style: normal; }
+  .field button { flex: none; font-family: var(--sans); font-size: 0.8rem; color: var(--seal); border-bottom: 1px solid currentColor; padding-bottom: 1px; }
+  .field button:hover { color: var(--ink); }
+  .field button.step { border: 1px solid var(--rule); border-radius: 1rem; min-width: 2.6rem; padding: 0.3rem 0.6rem; color: var(--ink-2); text-align: center; }
+  .field button.step:hover { border-color: var(--ink); color: var(--ink); }
+  .check { display: flex; align-items: center; gap: 0.5rem; font-size: 1.02rem; cursor: pointer; }
+  .check input { accent-color: var(--seal); width: 1rem; height: 1rem; margin: 0; }
+  #sizeNow { font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); font-variant-numeric: tabular-nums; min-width: 3em; text-align: center; }
+  body.loading #set { opacity: 0.55; pointer-events: none; }
+
+  #now { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); margin-top: auto; padding-top: 1.6rem; }
+  #now > div { border-top: 1px solid var(--ink); padding-top: 0.8rem; }
+  #now p { margin: 0.4rem 0 0; height: 4.5em; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; line-height: 1.5; font-size: 1.05rem; color: var(--ink-2); }
+  #now p span { display: block; }
+  #spoken { color: var(--ink) !important; }
+  #spoken b { font-weight: inherit; background: var(--seal-soft); box-shadow: 0 0 0 0.12em var(--seal-soft); color: var(--seal-ink); }
+
+  @media (max-width: 48rem) { main, #now, .rows { grid-template-columns: minmax(0, 1fr); } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 class="label" data-t="title">Dragoman · 主持人</h1>
+  <span id="status" role="status"></span>
+</header>
+<p id="alarm" role="alert"></p>
+<main>
+  <section id="join">
+    <h2 class="label" data-t="join">听众入口</h2>
+    <div class="code" id="qr"></div>
+    <a id="address" target="_blank" rel="noopener"></a>
+    <p data-t="joinNote">连同一个 Wi-Fi，扫码或输入网址。打开就有字幕，点一下出声。</p>
+    <div class="acts">
+      <button id="copy" data-t="copy">复制网址</button>
+      <a id="stageLink" target="_blank" rel="noopener" data-t="stage">打开会场大屏字幕 ↗</a>
+    </div>
+  </section>
+  <dl>
+    <div>
+      <dt class="label" data-t="listeners">听众</dt>
+      <dd><div id="count">–</div><div class="note" id="split"></div></dd>
+    </div>
+    <div>
+      <dt class="label" data-t="source">音源</dt>
+      <dd><div class="what" id="source">–</div><div class="meter" id="inMeter"><i></i></div><div class="note" id="inNote"></div></dd>
+    </div>
+    <div>
+      <dt class="label" data-t="interp">译音</dt>
+      <dd><div class="meter" id="outMeter"><i></i></div><div class="note" id="outNote"></div></dd>
+    </div>
+  </dl>
+</main>
+<section id="set">
+  <h2 class="label" data-t="settings">设置</h2>
+  <div class="rows">
+    <div class="row"><label for="direction" data-t="sDirection">语言方向</label>
+      <div class="field"><select id="direction"></select></div></div>
+    <div class="row"><label for="device" data-t="sDevice">音源</label>
+      <div class="field"><select id="device"></select></div></div>
+    <div class="row"><label for="voices" data-t="sVoices">译音音色</label>
+      <div class="field"><select id="voices"></select></div></div>
+    <div class="row"><label for="key" data-t="sKey">收听口令</label>
+      <div class="field"><input type="text" id="key" maxlength="64" autocomplete="off" spellcheck="false"><button id="keySet" data-t="apply">应用</button></div></div>
+    <div class="row"><label for="glossary" data-t="sGlossary">术语表</label>
+      <div class="field"><input type="text" id="glossary" autocomplete="off" spellcheck="false"><button id="glossarySet" data-t="apply">应用</button></div></div>
+    <div class="row"><span class="label" data-t="sStage">会场大屏</span>
+      <div class="field"><label class="check"><input type="checkbox" id="both"><span data-t="sBoth">显示原文</span></label>
+        <span style="flex:1"></span><button class="step" id="smaller" data-ta="smaller">A−</button><span id="sizeNow"></span><button class="step" id="bigger" data-ta="bigger">A+</button></div></div>
+  </div>
+</section>
+<section id="now">
+  <div><h2 class="label" data-t="heard">听到的原话</h2><p id="heard"></p></div>
+  <div><h2 class="label" style="color:var(--seal)" data-t="said">译出的话</h2><p id="spoken"></p></div>
+</section>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
+  title: "Dragoman · 主持人", join: "听众入口", joinNote: "连同一个 Wi-Fi，扫码或输入网址。打开就有字幕，点一下出声。",
+  copy: "复制网址", copied: "已复制", stage: "打开会场大屏字幕 ↗", listeners: "听众", source: "音源", interp: "译音",
+  heard: "听到的原话", said: "译出的话", connecting: "连接中…", down: "dragoman broadcast 已退出或连不上",
+  split: (l) => `听译音 ${l.interp} · 听原声 ${l.source} · 只看字幕 ${l.none}`,
+  device: (n) => `输入设备：${n}`, client: "浏览器扩展推来的声音", waiting: "还没有音源：在下面选输入设备，或在会议标签页上点扩展的开始",
+  quiet: (s) => `音源已经 ${s} 秒没有信号`, hot: "太响了，会削波：把输入调小", level: (db) => `峰值 ${db} dB`,
+  queued: (s) => `排队 ${s} 秒`, behind: (s) => `排队 ${s} 秒：译音落在后面，讲者说得比它念得快`,
+  dropped: (n) => `慢连接累计丢帧 ${n}`, stopped: (e) => `同传已停止：${e}。重选一次语言方向可以重新启动它。`,
+  settings: "设置", sDirection: "语言方向", sDevice: "音源", sVoices: "译音音色", sKey: "收听口令", sGlossary: "术语表", sStage: "会场大屏",
+  sBoth: "显示原文", apply: "应用", smaller: "大屏字小一号", bigger: "大屏字大一号",
+  pick: "选一个方向，开始加载模型…", byClient: "等浏览器扩展推流", noKey: "不设口令：同一网络里谁都能听",
+  glossaryHint: "本机上的文件路径（原词<Tab>译法，一行一条）；留空 = 不用",
+  voiceNames: { pool: "按讲者性别配预置音色", speaker: "克隆讲者本人（听够 5 秒后）", fixed: "固定一个预置音色" }, cloned: "启动时指定的克隆音色",
+  loading: "正在加载模型，约半分钟…", notYet: "还没开始：先在下面选语言方向",
+  keyWarn: (n) => `会断开 ${n} 位听众，再点一次确认`,
+} : {
+  title: "Dragoman · Host", join: "The way in", joinNote: "Same Wi-Fi; scan, or type the address. The text shows at once, sound after one tap.",
+  copy: "Copy the address", copied: "Copied", stage: "Open the subtitles for the hall's screen ↗", listeners: "Listeners",
+  source: "Source", interp: "Interpretation", heard: "Heard", said: "Spoken", connecting: "Connecting…",
+  down: "dragoman broadcast has exited or cannot be reached",
+  split: (l) => `${l.interp} on the interpretation · ${l.source} on the original · ${l.none} text only`,
+  device: (n) => `Input device: ${n}`, client: "Audio brought by the browser extension",
+  waiting: "No source yet: pick an input device below, or press start in the extension on the meeting's tab",
+  quiet: (s) => `No signal from the source for ${s} s`, hot: "Too hot, it will clip: turn the input down", level: (db) => `peak ${db} dB`,
+  queued: (s) => `${s} s queued`, behind: (s) => `${s} s queued: the interpretation is behind, the speaker is faster than it can say`,
+  dropped: (n) => `${n} frames dropped on slow connections`, stopped: (e) => `The interpretation has stopped: ${e}. Pick the direction again to restart it.`,
+  settings: "Settings", sDirection: "Direction", sDevice: "Source", sVoices: "Voice", sKey: "Listening key", sGlossary: "Glossary", sStage: "Hall screen",
+  sBoth: "Show the original", apply: "Apply", smaller: "Smaller text on the hall screen", bigger: "Larger text on the hall screen",
+  pick: "Pick a direction to load the models…", byClient: "Wait for the browser extension", noKey: "No key: anyone on the network may listen",
+  glossaryHint: "Path of a file on this machine (term<Tab>translation a line); empty = none",
+  voiceNames: { pool: "A preset voice of the speaker's gender", speaker: "The speaker's own voice (after 5 s of it)", fixed: "One preset voice" }, cloned: "The cloned voice given at the start",
+  loading: "Loading the models, about half a minute…", notYet: "Not started: pick a direction below",
+  keyWarn: (n) => `Disconnects ${n} listeners: press again`,
+};
+document.documentElement.lang = T.title.endsWith("主持人") ? "zh-CN" : "en";
+for (const el of document.querySelectorAll("[data-t]")) el.textContent = T[el.dataset.t];
+for (const el of document.querySelectorAll("[data-ta]")) el.setAttribute("aria-label", T[el.dataset.ta]);
+$("key").placeholder = T.noKey;
+$("glossary").placeholder = T.glossaryHint;
+
+function setStatus(text, cls) { $("status").textContent = text; $("status").className = cls || ""; }
+function meter(id, db) {
+  $(id).firstElementChild.style.transform = `scaleX(${Math.max(0, Math.min(1, 1 + db / 60)).toFixed(3)})`;
+  $(id).classList.toggle("hot", db > -1);
+}
+const note = (id, text, warn) => { $(id).textContent = text; $(id).classList.toggle("warn", !!warn); };
+const QUIET_AFTER = 8, BEHIND_AFTER = 6;   // seconds
+let listeners = 0, ws = null, conf = null;
+const SIZES = [0.6, 0.72, 0.85, 1, 1.2, 1.45, 1.75];   // as broadcast.STAGE_SIZES
+const ask = (what, value) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ set: what, value })); };
+function options(id, items, chosen, placeholder) {
+  const el = $(id);
+  el.replaceChildren(...(placeholder ? [new Option(placeholder, "", true, true)] : []), ...items.map(([value, text]) => new Option(text, value)));
+  if (placeholder) el.options[0].disabled = true;
+  if (chosen !== null && chosen !== undefined && chosen !== "") el.value = chosen;
+}
+const typing = (id) => document.activeElement === $(id);
+/** The address, its QR code and every setting, as the server has them now. */
+function access(a) {
+  conf = a;
+  $("qr").innerHTML = a.qr;
+  $("address").href = $("address").textContent = a.address;
+  $("stageLink").href = a.stage_address;
+  options("direction", a.directions.map((d) => [d, d.toUpperCase().replace("-", " → ")]), a.direction, a.direction ? "" : T.pick);
+  options("device", [["", T.byClient], ...a.devices.map((d) => [d.id, d.name])], a.device === null ? "" : a.device);
+  if (a.device === null) $("device").value = "";
+  options("voices", a.cloned ? [["", T.cloned]] : a.voice_choices.map((v) => [v, T.voiceNames[v]]), a.cloned ? "" : a.voices);
+  $("voices").disabled = a.cloned;
+  if (!typing("key")) $("key").value = a.key;
+  if (!typing("glossary")) $("glossary").value = a.glossary;
+  const stage = a.stage || { both: false, size: 1 };
+  $("both").checked = stage.both;
+  $("sizeNow").textContent = Math.round(stage.size * 100) + "%";
+}
+$("direction").onchange = () => ask("direction", $("direction").value);
+$("device").onchange = () => ask("device", $("device").value === "" ? null : Number($("device").value));
+$("voices").onchange = () => ask("voices", $("voices").value);
+$("glossarySet").onclick = () => ask("glossary", $("glossary").value.trim());
+$("keySet").onclick = () => {   // people hold the old address: say what it costs before doing it
+  const key = $("key").value.trim();
+  if (key === conf.key) return;
+  if (listeners && !$("keySet").classList.contains("sure")) {   // a second press confirms; anything else calls it off
+    $("keySet").classList.add("sure");
+    $("keySet").textContent = T.keyWarn(listeners);
+    setTimeout(calm, 6000);
+    return;
+  }
+  calm();
+  ask("key", key);
+};
+function calm() { $("keySet").classList.remove("sure"); $("keySet").textContent = T.apply; }
+$("key").oninput = calm;
+for (const id of ["key", "glossary"]) $(id).onkeydown = (e) => { if (e.key === "Enter") { $(id + "Set").click(); $(id).blur(); } };
+function stage(change) {
+  const now = (conf && conf.stage) || { both: false, size: 1 };
+  ask("stage", Object.assign({}, now, change(now)));
+}
+$("both").onchange = () => stage(() => ({ both: $("both").checked }));
+$("bigger").onclick = () => stage((s) => ({ size: SIZES[Math.min(SIZES.indexOf(s.size) + 1, SIZES.length - 1)] }));
+$("smaller").onclick = () => stage((s) => ({ size: SIZES[Math.max(SIZES.indexOf(s.size) - 1, 0)] }));
+
+function stats(s) {
+  const alarm = s.error ? T.stopped(s.error) : s.fault || "";
+  $("alarm").textContent = alarm;
+  $("alarm").className = alarm ? "on" : "";
+  document.body.classList.toggle("loading", s.loading);
+  if (s.loading) setStatus(T.loading);
+  listeners = s.listeners.interp + s.listeners.source + s.listeners.none;
+  $("count").textContent = s.listeners.interp + s.listeners.source + s.listeners.none;
+  $("split").textContent = T.split(s.listeners) + (s.dropped ? " · " + T.dropped(s.dropped) : "");
+  $("source").textContent = s.source.kind === "device" ? T.device(s.source.name) : T[s.source.kind];
+  const fed = s.source.kind !== "waiting";
+  meter("inMeter", fed ? s.in.db : -100);
+  if (!fed) note("inNote", "");
+  else if (s.in.quiet >= QUIET_AFTER) note("inNote", T.quiet(Math.floor(s.in.quiet)), true);
+  else if (s.in.db > -1) note("inNote", T.hot, true);
+  else note("inNote", T.level(Math.round(s.in.db)));
+  meter("outMeter", s.out.db);
+  note("outNote", s.queued >= BEHIND_AFTER ? T.behind(s.queued.toFixed(1)) : T.queued(s.queued.toFixed(1)), s.queued >= BEHIND_AFTER);
+}
+
+// the last few lines of each side: enough to see that it hears and speaks, not a transcript
+const CJK = /[一-鿿]/, LINES = 3;
+let heard = [], spoken = [];
+function lines(el, done, now) {
+  el.replaceChildren(...done.slice(-LINES).map((x) => Object.assign(document.createElement("span"), { textContent: x })));
+  if (now) el.append(Object.assign(document.createElement("span"), { innerHTML: "<b></b>" })), el.lastChild.firstChild.textContent = now;
+}
+let partial = "", saying = "";
+function show(ev) {
+  if (ev.kind === "final") { heard.push(ev.text); partial = ""; }
+  else if (ev.kind === "partial") partial = ev.text;
+  else if (ev.kind === "interp") { if (saying) spoken.push(saying); saying = ev.text; }
+  heard = heard.slice(-LINES); spoken = spoken.slice(-LINES);
+  lines($("heard"), partial ? heard.concat(partial) : heard, "");
+  lines($("spoken"), spoken, saying);
+}
+
+let retry = 1000;
+function connect() {
+  setStatus(T.connecting);
+  ws = new WebSocket(`ws://${location.host}/host`);
+  ws.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.kind === "hello" || ev.kind === "heading") {
+      if (ev.kind === "hello") { retry = 1000; if (!heard.length && !spoken.length && !saying) ev.recent.forEach(show); }
+      if (ev.direction) setStatus(`${ev.direction} → ${ev.target}`.toUpperCase(), "live");
+      else setStatus(T.notYet);
+    } else if (ev.kind === "access") access(ev);
+    else if (ev.kind === "stats") stats(ev);
+    else show(ev);
+  };
+  ws.onclose = () => { setStatus(T.down, "down"); setTimeout(connect, retry); retry = Math.min(retry * 2, 8000); };
+}
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("address").href); $("copy").textContent = T.copied; } catch (e) { getSelection().selectAllChildren($("address")); }
+  setTimeout(() => { $("copy").textContent = T.copy; }, 1600);
+};
+connect();
+</script>
+</body>
+</html>

@@ -50,6 +50,14 @@ class LaSessionTest(unittest.TestCase):
         self.assertEqual([u.text for u in s.on_tick(2.6)], ["各位同事下午好"])
         self.assertEqual(s.on_tick(5.0), [])
 
+    def test_a_soft_final_holds_the_words_and_silence_still_closes_the_sentence(self):
+        s = LaSession(ScriptedMT(["所以我要讲五个", "所以我要讲五个。"]), "en", 0, 1.5, (4, 30), carry_max=300)
+        s.on_partial("So I'm going to take five", 2.0)
+        self.assertEqual(s.on_final("So I'm going to take five", 2.9, soft=True), [])
+        self.assertEqual(s.on_tick(3.2), [])
+        self.assertEqual([u.text for u in s.on_tick(3.6)], ["所以我要讲五个。"])
+
+
 
 class EagerSessionTest(unittest.TestCase):
     def session(self, hyps, queue, **kw):
@@ -64,6 +72,19 @@ class EagerSessionTest(unittest.TestCase):
         self.assertEqual(s.on_partial("Technological developments have", 2.0), [])   # 3s still queued
         queue[0] = 0.4
         self.assertEqual([(u.text, u.src_start, u.src_end) for u in s.on_tick(2.3)], [("技术的发展", 1.0, 2.3)])
+
+    def test_a_sentence_held_as_unfinished_is_closed_when_the_silence_lasts(self):
+        class Mt(ScriptedMT):
+            def stop_prob(self, source):
+                return 0.0
+        s = LaSession(Mt(["所以我要讲五个", "所以我要讲五个", "所以我要讲五个。"]), "en", holdback=0, idle_sec=1.5,
+                      speak_units=(4, 12), carry_max=300, gate=0.1, hold_sec=2.0)
+        s.on_partial("So I'm going to take five", 1.0)
+        self.assertEqual([u.text for u in s.on_tick(2.6)], ["所以我要讲五个"])
+        self.assertEqual(s.on_tick(4.0), [])
+        s.on_tick(4.6)   # nothing left to say but the stop
+        self.assertEqual(s.la.mt.hyps, [])   # the closing translation was asked for
+        self.assertIsNone(s.la.last_source)
 
 
 if __name__ == "__main__":

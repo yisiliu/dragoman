@@ -77,19 +77,39 @@
     footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(1.5rem, 3vw, 2.5rem); align-items: center; }
     #hint { text-align: left; margin: 0; order: -1; } #channels { margin-top: calc(-0.9rem - 1px); }
   }
-  /* ?stage : subtitles for the hall's screen. Nothing to press, readable from the back row; ?stage=both adds the original */
-  .stage { cursor: none;
+  /* ?stage : subtitles for the hall's screen, readable from the back row. Its few controls show while the mouse moves */
+  #stagebar { display: none; }
+  .stage:not(.awake) { cursor: none; }
+  .stage {
     --paper: oklch(19% 0.012 70); --rule: oklch(34% 0.015 70); --ink: oklch(91% 0.015 85); --ink-2: oklch(72% 0.015 80);
     --ink-3: oklch(54% 0.015 75); --seal: oklch(70% 0.16 38); --seal-soft: oklch(70% 0.16 38 / 0.2); --seal-ink: oklch(86% 0.08 45); }
+  /* the type fills whatever shape the window has: about 24 characters a line on a wide screen, 15 on an upright one */
+  .stage { --stage-type: min(4.2vw, 8.4vh); }
+  @media (max-aspect-ratio: 1/1) { .stage { --stage-type: min(6.6vw, 4.4vh); } }
+  @media (min-aspect-ratio: 1/1) and (max-aspect-ratio: 3/2) { .stage { --stage-type: min(5.2vw, 6.6vh); } }
   .stage body { max-width: none; padding: 5vh 6vw; }
   .stage footer, .stage h1, .stage #size, .stage .label, .stage .latest, .stage #status:not(.down), .stage:not(.both) #source { display: none; }
   .stage header { border: 0; padding: 0; justify-content: flex-end; }
+  .stage #stagebar { display: flex; position: fixed; z-index: 2; top: 2.5vh; right: 3vw; border: 1px solid var(--rule); border-radius: 1.6rem; background: var(--paper);
+                     font-family: var(--sans); font-size: 15px; opacity: 0; visibility: hidden; transition: opacity 0.25s, visibility 0s 0.25s; }
+  .stage.awake #stagebar { opacity: 1; visibility: visible; transition-delay: 0s; }
+  #stagebar button { min-width: 3rem; padding: 0.7rem 1.1rem; color: var(--ink-2); white-space: nowrap; }
+  #stagebar button + button { box-shadow: -1px 0 0 var(--rule); }
+  #stagebar button:hover, #stagebar [aria-pressed="true"] { color: var(--seal); }
   .stage main { flex-direction: column; gap: 0; }
   .stage .page { padding: 0; } .stage .stream { overflow: hidden; margin: 0; }
+  /* a screen starts some way down (a third on an upright one), where the eye rests, fills downwards, and
+     only rolls (and fades at the top) once it has reached the bottom; what was said then moves up into that space */
+  .stage .stream .text { margin-top: 0; }
+  .stage #interp .text { padding-top: 15vh; }   /* a wide screen holds few lines: less of it is given away */
+  /* an upright screen is tall: its lower third is behind heads or below eye level. The newest line stops two thirds
+     of the way down; the original, when shown, goes right under it */
+  @media (max-aspect-ratio: 1/1) { .stage #interp .text { padding-top: 30vh; } .stage main #interp { flex: none; height: 62vh; } }
+  .stage .stream:not(.full) { -webkit-mask-image: none; mask-image: none; }
   .stage #interp { flex: 3; border: 0; padding: 0; }
-  .stage #interp .stream { font-size: calc(min(4.2vw, 8.4vh) * var(--scale)); line-height: 1.38; }
-  .stage #source { order: 1; flex: 1; margin-top: 3vh; padding-top: 2vh; border-top: 1px solid var(--rule); }
-  .stage #source .stream { font-size: calc(min(2.1vw, 4.2vh) * var(--scale)); line-height: 1.45; }
+  .stage #interp .stream { font-size: calc(var(--stage-type) * var(--scale)); line-height: 1.38; }
+  .stage #source { order: 1; flex: none; margin-top: 3vh; padding-top: 2vh; border-top: 1px solid var(--rule); }
+  .stage #source .stream { flex: none; height: 4.35em; font-size: calc(var(--stage-type) * 0.64 * var(--scale)); line-height: 1.45; }   /* three lines of the original */
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -99,6 +119,12 @@
   <span id="status" role="status"></span>
   <button id="size" data-ta="size"><small>A</small>A</button>
 </header>
+<div id="stagebar">
+  <button id="both" aria-pressed="false" data-t="both">显示原文</button>
+  <button id="smaller" data-ta="smaller">A−</button>
+  <button id="bigger" data-ta="bigger">A+</button>
+  <button id="full" data-t="full">全屏</button>
+</div>
 <main>
   <section id="interp" class="page">
     <h2 class="label" data-t="interp">译文</h2>
@@ -136,14 +162,16 @@ const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
   title: "同声传译", interp: "译文", source: "原文", start: "开始收听", chInterp: "听译音", chSource: "听原声",
   chNone: "只看字幕", hint: "请戴耳机。锁屏后声音可能中断，收听时请保持屏幕常亮。",
   idle: "未连接", connecting: "连接中…", down: "已断开，正在重连…", denied: "口令不对：请用主持人给的完整网址打开",
-  stopped: "同传已停止", waiting: "等讲者开口。", size: "字号", latest: "回到最新 ↓", resume: "点这里恢复声音",
+  stopped: "同传已停止", notYet: "主持人还没开始", waiting: "等讲者开口。", size: "字号", latest: "回到最新 ↓", resume: "点这里恢复声音",
+  both: "显示原文", smaller: "字小一号", bigger: "字大一号", full: "全屏",
 } : {
   title: "Live interpretation", interp: "Interpretation", source: "Original", start: "Start listening",
   chInterp: "Interpretation", chSource: "Original", chNone: "Text only",
   hint: "Use headphones. Sound may stop when the screen locks: keep it on while listening.",
   idle: "Not connected", connecting: "Connecting…", down: "Disconnected, reconnecting…",
-  denied: "Wrong key: open the full address the host gave you", stopped: "The interpretation has stopped",
+  denied: "Wrong key: open the full address the host gave you", stopped: "The interpretation has stopped", notYet: "The host has not started yet",
   waiting: "Waiting for the speaker.", size: "Text size", latest: "Latest ↓", resume: "Tap to resume sound",
+  both: "Show the original", smaller: "Smaller text", bigger: "Larger text", full: "Full screen",
 };
 document.documentElement.lang = T.title === "同声传译" ? "zh-CN" : "en";
 for (const el of document.querySelectorAll("[data-t]")) el.textContent = T[el.dataset.t];
@@ -151,8 +179,22 @@ for (const el of document.querySelectorAll("[data-ta]")) el.setAttribute("aria-l
 const QUERY = new URLSearchParams(location.search);
 const KEY = QUERY.get("key");   // set when the host asked for one (--key)
 const STAGE = QUERY.get("stage");
-if (STAGE !== null) document.documentElement.classList.add("stage", ...(STAGE === "both" ? ["both"] : []));
-let ctx = null, meter = null, ws = null, channel = "interp", rates = { interp: 24000, source: 16000 };
+let onStage = () => {};   // what the host's page says about the hall's screen
+const keep = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; };
+if (STAGE !== null) {
+  const root = document.documentElement;
+  root.classList.add("stage");
+  const both = (on) => { root.classList.toggle("both", on); $("both").setAttribute("aria-pressed", on); keep("dragoman.stage.both", on ? "1" : ""); };
+  both(STAGE === "both" || (STAGE === "" && keep("dragoman.stage.both") === "1"));   // the address decides, else what was chosen last time
+  $("both").onclick = () => both(!root.classList.contains("both"));
+  onStage = (s) => { if (s) { both(s.both); resize(SIZES.indexOf(s.size)); } };   // null until the host has set it: this screen's own choice stands
+  $("full").onclick = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen());
+  let asleep = 0;
+  const wake = () => { root.classList.add("awake"); clearTimeout(asleep); asleep = setTimeout(() => root.classList.remove("awake"), 3000); };
+  addEventListener("mousemove", wake);
+  addEventListener("keydown", wake);
+}
+let ctx = null, meter = null, speaker = null, ws = null, channel = "interp", rates = { interp: 24000, source: 16000 };
 let next = 0, last = 0, retry = 1000;
 
 function setStatus(text, cls) { $("status").textContent = text; $("status").className = cls || ""; }
@@ -182,7 +224,10 @@ function column(page) {
   const box = page.querySelector(".stream"), body = box.firstElementChild, now = document.createElement("span");
   now.className = "now";
   let done = null, stick = true;
-  const follow = () => { if (stick) box.scrollTop = box.scrollHeight; };
+  const follow = () => {
+    box.classList.toggle("full", box.scrollHeight > box.clientHeight + 1);
+    if (stick) box.scrollTop = box.scrollHeight;
+  };
   box.addEventListener("scroll", () => {
     stick = box.scrollHeight - box.scrollTop - box.clientHeight < 32;
     box.classList.toggle("back", !stick);
@@ -224,11 +269,15 @@ function connect() {
   ws.onmessage = (e) => {
     if (typeof e.data !== "string") return play(new Uint8Array(e.data));
     const ev = JSON.parse(e.data);
-    if (ev.kind === "hello") {
-      rates = ev.rates;
-      retry = 1000;
-      setStatus(`${ev.direction} → ${ev.target}`.toUpperCase(), "live");
-      if (interp.empty() && source.empty()) ev.recent.forEach(show);
+    if (ev.kind === "hello" || ev.kind === "heading") {   // heading: the host changed the direction or the screen's settings
+      if (ev.kind === "hello") {
+        rates = ev.rates;
+        retry = 1000;
+        if (interp.empty() && source.empty()) ev.recent.forEach(show);
+      }
+      if (ev.direction) setStatus(`${ev.direction} → ${ev.target}`.toUpperCase(), "live");
+      else setStatus(T.notYet);
+      onStage(ev.stage);
     } else if (ev.kind === "error") setStatus(T.stopped, "down");
     else show(ev);
   };
@@ -255,9 +304,24 @@ function drawLevel() {
     level.children[i].style.transform = `scaleY(${Math.max(0.14, Math.min(1, sum / (b - a) / 190)).toFixed(2)})`;
   });
 }
+/** Where the sound goes: through an <audio> element where that works. A phone keeps a playing element alive behind a
+ *  locked screen and suspends a bare AudioContext (not verified on a phone yet; ?direct switches this off). */
+function sink() {
+  if (QUERY.has("direct") || !ctx.createMediaStreamDestination) return ctx.destination;
+  try {
+    if (navigator.audioSession) navigator.audioSession.type = "playback";   // iOS: not silenced by the ringer switch
+    const out = ctx.createMediaStreamDestination();
+    speaker = new Audio();
+    speaker.srcObject = out.stream;
+    speaker.onpause = speaker.onplay = sound;   // paused from the lock screen, or by a call
+    speaker.play().catch(() => { speaker = null; meter.disconnect(); meter.connect(ctx.destination); sound(); });
+    if (navigator.mediaSession && window.MediaMetadata) navigator.mediaSession.metadata = new MediaMetadata({ title: T.title, artist: "Dragoman" });
+    return out;
+  } catch (e) { speaker = null; return ctx.destination; }
+}
 /** The browser can stop the sound behind our back (a call, a locked screen): say so, and offer the tap that brings it back. */
 function sound() {
-  const on = ctx.state === "running";
+  const on = ctx.state === "running" && !(speaker && speaker.paused);
   $("startText").textContent = T.resume;
   $("start").style.display = on ? "none" : "";
   $("channels").style.display = on ? "grid" : "none";
@@ -268,7 +332,7 @@ $("start").onclick = () => {
     meter = ctx.createAnalyser();
     meter.fftSize = 128;
     meter.smoothingTimeConstant = 0.6;
-    meter.connect(ctx.destination);
+    meter.connect(sink());
     ctx.onstatechange = sound;
     document.querySelector("#channels .on").prepend(level);
     setInterval(drawLevel, 70);
@@ -277,6 +341,7 @@ $("start").onclick = () => {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ ch: channel }));
   }
   ctx.resume();
+  if (speaker) speaker.play().catch(() => {});
 };
 for (const b of document.querySelectorAll("#channels button")) {
   b.onclick = () => {
@@ -293,17 +358,19 @@ function awake() {   // only where the page is a secure context: the host's own 
 }
 document.addEventListener("visibilitychange", () => { if (ctx && !document.hidden) ctx.resume(); awake(); });
 awake();
-const SIZES = [1, 1.25, 1.55];
-let size = 0;
-try { size = SIZES.indexOf(Number(localStorage.getItem("dragoman.size"))) % SIZES.length; } catch (e) {}
+// a phone cycles through three sizes; the hall's screen has a wider range, kept apart from the phone's choice
+const SIZES = STAGE !== null ? [0.6, 0.72, 0.85, 1, 1.2, 1.45, 1.75] : [1, 1.25, 1.55], SIZE_KEY = STAGE !== null ? "dragoman.stage.size" : "dragoman.size";
+let size = SIZES.indexOf(Number(keep(SIZE_KEY)));
 function resize(i) {
   size = (i + SIZES.length) % SIZES.length;
   document.documentElement.style.setProperty("--scale", SIZES[size]);
-  try { localStorage.setItem("dragoman.size", SIZES[size]); } catch (e) {}
+  keep(SIZE_KEY, SIZES[size]);
 }
-resize(Math.max(size, 0));
+resize(size < 0 ? SIZES.indexOf(1) : size);
 $("size").onclick = () => resize(size + 1);
-addEventListener("keydown", (e) => {   // the stage view has no button
+$("bigger").onclick = () => resize(Math.min(size + 1, SIZES.length - 1));
+$("smaller").onclick = () => resize(Math.max(size - 1, 0));
+addEventListener("keydown", (e) => {
   if (e.key === "+" || e.key === "=") resize(Math.min(size + 1, SIZES.length - 1));
   else if (e.key === "-") resize(Math.max(size - 1, 0));
 });

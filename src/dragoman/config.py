@@ -97,10 +97,19 @@ PRODUCT = dict(
 #   speech lag swings 3.0-4.5s between identical runs there). 8: 20 pauses, 10: 16, 14: 13 but
 #   4.92s; punctuation only: 10 and 4.77s. Committing later instead (holdback 2, min_growth 8)
 #   costs 0.26-0.57s for +0.2 chrF and the same unit size.
+# gate / carry_max (2026-12-15): a pause is not a sentence end (its length separates the two with AUC 0.54 on
+#   talks). On a silence the translator's language model is asked whether the source reads as finished
+#   (P(full stop next) > gate, AUC 0.79); if not, only the unfinished translation is said and the sentence stays
+#   open up to carry_max characters. Judge, paired 95%: talks en +4.6 [+2.4, +7.0], FLEURS en +3.5 [+0.9, +6.5],
+#   talks zh +1.4 [-0.8, +3.5], FLEURS zh +1.3 [+0.1, +2.8]; speech LAAL +0.3 / +0.6s en, +0.1s zh. The user
+#   accepted the wait. Spanish is not measured: off.
+#   en gate 0.1 -> 0.03 (sweep, same day): judge the same (talks +0.8 [-0.4, +2.3], FLEURS +0.1), FLEURS speech
+#   LAAL 6.28 -> 5.98s (off: 5.71), talks 5.66 -> 5.61s (off: 5.40). Closing a held sentence after 1 or 2 s more
+#   silence (LaSession hold_sec) buys 0.1s and no quality: left off. zh not swept (its cost is 0.1s).
 BY_SOURCE = {
-    "en": dict(min_chars=15, write_min=25, max_s=120, idle_sec=1.5, min_growth=0),
-    "zh": dict(min_chars=6, write_min=8, max_s=36, idle_sec=1.5, min_growth=0),
-    "es": dict(min_chars=15, write_min=25, max_s=120, idle_sec=1.5, min_growth=0),   # as English: 14 chars/s on FLEURS
+    "en": dict(min_chars=15, write_min=25, max_s=120, idle_sec=1.5, min_growth=0, carry_max=300, gate=0.03),
+    "zh": dict(min_chars=6, write_min=8, max_s=36, idle_sec=1.5, min_growth=0, carry_max=100, gate=0.1),
+    "es": dict(min_chars=15, write_min=25, max_s=120, idle_sec=1.5, min_growth=0, carry_max=0, gate=0.0),   # as English: 14 chars/s on FLEURS
 }
 BY_TARGET = {
     "zh": dict(holdback=1, speak_units=(4, 16), speak_eager=(12, 1.0)),

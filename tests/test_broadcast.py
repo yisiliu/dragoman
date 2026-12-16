@@ -106,6 +106,103 @@ class HubTest(unittest.TestCase):
         self.assertEqual(len(a.take()), 2)
 
 
+class HostTest(unittest.TestCase):
+    def test_the_census_counts_listeners_by_what_they_hear_and_nobody_else(self):
+        hub = Hub()
+        for ch in ("interp", "interp", "source", "none", "pcm16", "host"):   # the last two: the audio source, the host page
+            hub.join(ch)
+        self.assertEqual(hub.census(), {"interp": 2, "source": 1, "none": 1})
+
+    def test_the_host_page_is_sent_the_text_too(self):
+        hub = Hub()
+        host = hub.join("host")
+        hub.text({"kind": "interp", "text": "你好"})
+        hub.audio("interp", b"i")
+        self.assertEqual([json.loads(x)["text"] for x in host.take()], ["你好"])
+
+    def test_a_meter_reports_the_peak_since_it_was_last_read(self):
+        from dragoman.broadcast import Meter
+        m = Meter(16000)
+        m.add(np.full(1600, 0.1, np.float32))
+        m.add(np.full(1600, 0.5, np.float32))
+        m.add(np.zeros(1600, np.float32))
+        self.assertAlmostEqual(m.take()["db"], -6.0, places=1)
+        self.assertEqual(m.take()["db"], -100.0)   # nothing since
+
+    def test_a_meter_counts_how_long_the_signal_has_been_gone_in_its_own_samples(self):
+        from dragoman.broadcast import Meter
+        m = Meter(16000)
+        m.add(np.full(1600, 0.2, np.float32))
+        for _ in range(25):
+            m.add(np.zeros(1600, np.float32))
+        self.assertEqual(m.take()["quiet"], 2.5)
+        m.add(np.full(1600, 0.2, np.float32))
+        self.assertEqual(m.take()["quiet"], 0.0)
+
+    def test_only_a_page_served_by_this_machine_may_watch(self):
+        from dragoman.broadcast import host_origin_ok
+        self.assertTrue(host_origin_ok(None))
+        self.assertTrue(host_origin_ok("http://127.0.0.1:8770"))
+        self.assertTrue(host_origin_ok("http://localhost:8770"))
+        self.assertFalse(host_origin_ok("https://example.com"))
+        self.assertFalse(host_origin_ok("http://192.168.1.20:8770"))
+
+    def test_the_join_code_holds_the_address(self):
+        from dragoman.broadcast import join_code
+        svg, lines = join_code("http://192.168.1.20:8770/?key=room")
+        self.assertTrue(svg.startswith("<svg"))
+        self.assertGreater(len(lines.splitlines()), 10)
+
+
+class HostCommandTest(unittest.TestCase):
+    """What the host's page may ask for; anything else is dropped, not guessed at."""
+
+    def ok(self, msg):
+        from dragoman.broadcast import command
+        return command(json.dumps(msg))
+
+    def test_a_direction_must_be_one_the_interpreter_knows(self):
+        self.assertEqual(self.ok({"set": "direction", "value": "zh-en"}), ("direction", "zh-en"))
+        self.assertIsNone(self.ok({"set": "direction", "value": "xx-yy"}))
+
+    def test_voices(self):
+        self.assertEqual(self.ok({"set": "voices", "value": "speaker"}), ("voices", "speaker"))
+        self.assertIsNone(self.ok({"set": "voices", "value": "mine"}))
+
+    def test_a_glossary_is_a_file_that_exists_or_none(self):
+        self.assertEqual(self.ok({"set": "glossary", "value": ""}), ("glossary", None))
+        self.assertEqual(self.ok({"set": "glossary", "value": __file__}), ("glossary", __file__))
+        self.assertIsNone(self.ok({"set": "glossary", "value": "/no/such/file.tsv"}))
+
+    def test_the_source_is_a_device_number_or_whoever_brings_it(self):
+        self.assertEqual(self.ok({"set": "device", "value": 2}), ("device", 2))
+        self.assertEqual(self.ok({"set": "device", "value": None}), ("device", None))
+        self.assertIsNone(self.ok({"set": "device", "value": "2; rm"}))
+        self.assertIsNone(self.ok({"set": "device", "value": True}))
+
+    def test_a_key_is_short_text_or_nothing(self):
+        self.assertEqual(self.ok({"set": "key", "value": " room 42 "}), ("key", "room 42"))
+        self.assertEqual(self.ok({"set": "key", "value": ""}), ("key", None))
+        self.assertIsNone(self.ok({"set": "key", "value": "x" * 200}))
+
+    def test_the_hall_screen(self):
+        self.assertEqual(self.ok({"set": "stage", "value": {"both": True, "size": 1.2}}), ("stage", {"both": True, "size": 1.2}))
+        self.assertIsNone(self.ok({"set": "stage", "value": {"both": "yes", "size": 1.2}}))
+        self.assertIsNone(self.ok({"set": "stage", "value": {"both": True, "size": 40}}))
+
+    def test_noise_is_dropped(self):
+        from dragoman.broadcast import command
+        for raw in ("", "not json", "[]", '{"set": "port", "value": 1}', '{"value": 1}'):
+            self.assertIsNone(command(raw), raw)
+
+    def test_a_notice_reaches_everyone_and_is_not_replayed_to_latecomers(self):
+        hub = Hub()
+        a = hub.join("interp")
+        hub.notify({"kind": "stage", "both": True, "size": 1})
+        self.assertEqual(json.loads(a.take()[0])["kind"], "stage")
+        self.assertEqual(hub.recent(), [])
+
+
 class SourceOriginTest(unittest.TestCase):
     def test_a_program_or_the_extension_may_bring_the_audio(self):
         from dragoman.broadcast import source_origin_ok

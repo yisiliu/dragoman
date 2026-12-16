@@ -226,5 +226,197 @@ class LocalAgreementTest(unittest.TestCase):
         self.assertIsNone(la.update("Mathematicians", now=1.0))
 
 
+class SoftFinalTest(unittest.TestCase):
+    """A pause is not a sentence end: on real talks more than half of the recognizer's pause-driven finals fall inside
+    a sentence (en_ins 73/131, zh_ins 22/29). With carry_max set, such a final keeps the sentence open."""
+
+    def test_a_pause_inside_a_sentence_does_not_close_it(self):
+        mt = ScriptedMT(["所以我要讲五个", "所以我要讲五个理论，它们似乎很有粘性"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300)
+        la.update("So I'm going to take five", now=2.0)
+        self.assertIsNone(la.update("So I'm going to take five", now=3.0, final=True, soft=True))
+        utt = la.update("theories that seem to have a sticky quality", now=6.0)
+        self.assertEqual(mt.calls[-1]["source"], "So I'm going to take five theories that seem to have a sticky quality")
+        self.assertFalse(mt.calls[-1]["final"])
+        self.assertEqual(utt.text, "所以我要讲五个")   # agreement runs across the pause
+
+    def test_the_sentence_closes_when_the_next_one_begins_after_the_pause(self):
+        mt = ScriptedMT(["这不是我的观点", "这不是我的观点。", "我的观点是"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300)
+        la.update("But it's not my point", now=2.0)
+        la.update("But it's not my point", now=3.0, final=True, soft=True)
+        la.update(". My point is", now=5.0)   # the streaming punctuator prints the stop with the next sentence
+        self.assertEqual([c["source"] for c in mt.calls[-2:]], ["But it's not my point.", "My point is"])
+        self.assertTrue(mt.calls[-2]["final"])
+
+    def test_silence_after_the_pause_closes_it_and_the_next_utterance_starts_clean(self):
+        mt = ScriptedMT(["这很重要", "这很重要。", "现在"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300)
+        la.update("That is important", now=2.0)
+        la.update("That is important", now=3.0, final=True, soft=True)
+        self.assertEqual(la.idle(4.0).text, "这很重要。")
+        la.update("Now we turn", now=8.0)
+        self.assertEqual(mt.calls[-1]["source"], "Now we turn")
+
+    def test_a_sentence_that_never_ends_is_closed_once_it_is_too_long_to_carry(self):
+        mt = ScriptedMT(["甲", "甲乙"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=20)
+        la.update("our life our lifetime shrinks always online", now=2.0)
+        la.update("our life our lifetime shrinks always online", now=3.0, final=True, soft=True)
+        self.assertTrue(mt.calls[-1]["final"])
+
+    def test_without_carry_max_a_soft_final_closes_as_before(self):
+        mt = ScriptedMT(["所以我要讲五个", "所以我要讲五个。"])
+        la = LocalAgreement(mt, "en", holdback=0)
+        la.update("So I'm going to take five", now=2.0)
+        la.update("So I'm going to take five", now=3.0, final=True, soft=True)
+        self.assertTrue(mt.calls[-1]["final"])
+
+    def test_with_resume_silence_says_what_there_is_and_the_sentence_goes_on(self):
+        mt = ScriptedMT(["我们没有看到这一点", "我们当时没有看到这一点。", "我们当时没有看到这一点，三十年后",
+                         "我们当时没有看到这一点，三十年后"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, resume=True)
+        la.update("We did not see this point", now=2.0)
+        la.update("We did not see this point", now=3.0, final=True, soft=True)
+        self.assertEqual(la.idle(4.0).text, "我们当时没有看到这一点。")
+        self.assertTrue(mt.calls[-1]["final"])   # said as a whole sentence, as before
+        self.assertIsNone(la.update("now", now=7.5))   # one word: too early to tell
+        la.update("now thirty years after", now=8.0)
+        self.assertEqual(mt.calls[-1]["source"], "We did not see this point now thirty years after")
+        self.assertEqual(mt.calls[-1]["committed"], "我们当时没有看到这一点")
+
+    def test_with_resume_a_sentence_that_was_over_costs_no_second_translation(self):
+        mt = ScriptedMT(["今天还在", "今天还在。", "大金字塔"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, resume=True)
+        la.update("that is still standing today", now=5.0)
+        la.update("that is still standing today", now=6.0, final=True, soft=True)
+        la.idle(7.0)
+        la.update(". The Great Pyramid", now=9.0)
+        self.assertEqual([c["source"] for c in mt.calls], ["that is still standing today"] * 2 + ["The Great Pyramid"])
+        self.assertEqual(mt.calls[-1]["H"], "that is still standing today.")
+
+    def test_with_resume_a_stop_in_the_translation_starts_a_new_sentence_when_the_recognizer_printed_none(self):
+        mt = ScriptedMT(["晚上11点35分", "晚上11点35分。", "晚上11点35分。一个真正的", "一个真正的隐形"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, resume=True)
+        la.update("by eleven thirty five PM", now=5.0)
+        la.update("by eleven thirty five PM", now=6.0, final=True, soft=True)
+        la.idle(7.0)
+        la.update("The presence of", now=9.0)
+        self.assertEqual(mt.calls[-1]["source"], "The presence of")
+        self.assertEqual(mt.calls[-1]["H"], "by eleven thirty five PM")
+        self.assertEqual(mt.calls[-1]["committed"], "")
+
+    def test_with_resume_the_dots_on_an_unfinished_sentence_are_not_forced_on_its_continuation(self):
+        mt = ScriptedMT(["这位官员一直", "这位官员一直致力于……", "这位官员一直致力于让", "这位官员一直致力于让"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, resume=True)
+        la.update("who has been committed to", now=1.0)
+        la.update("who has been committed to", now=2.0, final=True, soft=True)
+        la.idle(3.0)
+        la.update("getting the last mile online", now=5.0)
+        self.assertEqual(mt.calls[-1]["committed"], "这位官员一直致力于")
+
+    def test_with_resume_a_translation_that_drops_what_was_said_closes_the_sentence(self):
+        mt = ScriptedMT(["甲乙丙丁", "甲乙丙丁戊", "别的译法。", "新"])
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, resume=True)
+        la.update("one two three four", now=1.0)
+        la.update("one two three four five", now=2.0)
+        la.update("one two three four five", now=3.0, final=True, soft=True)
+        la.idle(4.0)
+        la.update("six seven eight", now=6.0)
+        self.assertEqual(mt.calls[-1]["source"], "six seven eight")
+        self.assertEqual(la.carry, "")
+
+    def test_chinese_is_carried_without_a_space(self):
+        mt = ScriptedMT(["a", "a", "a b"])
+        la = LocalAgreement(mt, "zh", holdback=0, carry_max=100)
+        la.update("你给它很多猫的照片", now=2.0)
+        la.update("你给它很多猫的照片", now=3.0, final=True, soft=True)
+        la.update("你说这是狗", now=5.0)
+        self.assertEqual(mt.calls[-1]["source"], "你给它很多猫的照片你说这是狗")
+
+
+class GatedMT(ScriptedMT):
+    def __init__(self, hyps, over):
+        super().__init__(hyps)
+        self.over, self.asked = over, []
+
+    def stop_prob(self, source):
+        self.asked.append(source)
+        return self.over[source]
+
+
+class SourceHoldTest(unittest.TestCase):
+    """A fifth of the English partials end inside a word or before its punctuation ('econom' -> 'economically',
+    'lee' -> 'leeway'; en_ins 489 of 2534). With src_hold the last word waits for the next update."""
+
+    def test_the_last_word_of_a_partial_is_not_translated_yet(self):
+        mt = ScriptedMT(["有一些", "有一些余地"])
+        la = LocalAgreement(mt, "en", holdback=0, src_hold=1)
+        la.update("there is some lee", now=1.0)
+        self.assertEqual(mt.calls[-1]["source"], "there is some")
+        la.update("there is some leeway for", now=2.0)
+        self.assertEqual(mt.calls[-1]["source"], "there is some leeway")
+
+    def test_a_final_and_the_idle_rule_take_the_whole_source(self):
+        mt = ScriptedMT(["有一些", "有一些余地。", "好", "好的。"])
+        la = LocalAgreement(mt, "en", holdback=0, src_hold=1)
+        la.update("there is some leeway", now=1.0)
+        la.update("there is some leeway", now=2.0, final=True)
+        self.assertEqual(mt.calls[-1]["source"], "there is some leeway")
+        la.update("all right", now=5.0)
+        la.idle(7.0)
+        self.assertEqual(mt.calls[-1]["source"], "all right")
+
+    def test_one_word_is_still_said_on_silence(self):
+        mt = ScriptedMT(["好的。"])
+        la = LocalAgreement(mt, "en", holdback=0, src_hold=1)
+        self.assertIsNone(la.update("Okay", now=1.0))
+        self.assertEqual(la.idle(3.0).text, "好的。")
+
+
+class GateTest(unittest.TestCase):
+    """With `gate` set, a silence asks the translator's language model whether the source reads as finished
+    (P(next token is a full stop) > gate; AUC 0.79 on en_ins, where the length of the pause scores 0.54)."""
+
+    def test_silence_in_an_unfinished_sentence_says_what_is_safe_and_keeps_it_open(self):
+        mt = GatedMT(["所以我要讲五个", "所以我要讲五个", "所以我要讲五个理论"], {"So I'm going to take five": 0.01})
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, gate=0.1)
+        la.update("So I'm going to take five", now=2.0)
+        utt = la.idle(3.5)
+        self.assertEqual(utt.text, "所以我要讲五个")
+        self.assertFalse(mt.calls[-1]["final"])
+        la.update("So I'm going to take five theories", now=6.0)
+        self.assertEqual(mt.calls[-1]["source"], "So I'm going to take five theories")
+        self.assertEqual(mt.calls[-1]["committed"], "所以我要讲五个")
+
+    def test_silence_after_a_finished_sentence_closes_it(self):
+        mt = GatedMT(["这很重要", "这很重要。", "现在"], {"That is important": 0.6})
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, gate=0.1)
+        la.update("That is important", now=2.0)
+        self.assertEqual(la.idle(3.5).text, "这很重要。")
+        self.assertTrue(mt.calls[-1]["final"])
+        la.update("That is important Now we turn", now=8.0)
+        self.assertEqual(mt.calls[-1]["source"], "Now we turn")
+
+    def test_a_pause_final_closes_a_finished_sentence_and_carries_an_unfinished_one(self):
+        mt = GatedMT(["这很重要", "这很重要。", "所以我要讲五个", "所以我要讲五个理论"],
+                     {"That is important": 0.6, "So I'm going to take five": 0.01})
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=300, gate=0.1)
+        la.update("That is important", now=2.0)
+        la.update("That is important", now=3.0, final=True, soft=True)
+        self.assertTrue(mt.calls[-1]["final"])
+        la.update("So I'm going to take five", now=5.0)
+        la.update("So I'm going to take five", now=6.0, final=True, soft=True)
+        la.update("theories", now=8.0)
+        self.assertEqual(mt.calls[-1]["source"], "So I'm going to take five theories")
+
+    def test_an_unfinished_sentence_too_long_to_carry_is_closed(self):
+        mt = GatedMT(["甲", "甲乙"], {"our life our lifetime shrinks always online": 0.0})
+        la = LocalAgreement(mt, "en", holdback=0, carry_max=20, gate=0.1)
+        la.update("our life our lifetime shrinks always online", now=2.0)
+        la.idle(3.5)
+        self.assertTrue(mt.calls[-1]["final"])
+
+
 if __name__ == "__main__":
     unittest.main()

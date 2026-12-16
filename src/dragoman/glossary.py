@@ -6,6 +6,8 @@ One file, `source<TAB>target` per line (a line with no target only helps the rec
               hotword boosting (names are what the recognizers get wrong)
   present()   the pairs whose source occurs in the text being translated, for the MT's
               terminology template
+  restore()   the recognized text with near misses of a term put back in the glossary's
+              spelling, so present() finds them
 """
 import itertools
 import re
@@ -90,3 +92,67 @@ def acronyms(source):
     if not re.search(r"[a-z一-鿿]", source):
         return []  # all capitals: a headline, not a row of acronyms
     return list(dict.fromkeys(a for a in _ACRONYM.findall(source) if a not in _NOT_NAMES))
+
+
+def _letters(text):
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _edits(a, b, limit):
+    """Edit distance between a and b, or limit + 1 once it is known to exceed limit."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    row = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        row, prev = [i], row
+        for j, y in enumerate(b, 1):
+            row.append(min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (x != y)))
+        if min(row) > limit:
+            return limit + 1
+    return row[-1]
+
+
+RESTORE_MIN, RESTORE_NAME_MIN, RESTORE_EDITS = 6, 8, 2
+
+
+def restore(terms, text, lang):
+    """`text` with near misses of a glossary term rewritten as the term. Two kinds, spaced
+    languages only: a term the recognizer wrote apart ("data set" for dataset), and a name
+    (a term with a capital past its first letter) it misspelled by at most RESTORE_EDITS
+    letters ("BIOS TMCRF" for BiLSTM-CRF). Ordinary words are never matched loosely
+    ("retrained" is not "pretrained"), short terms never at all ("BPR" may not be BPE)."""
+    if not spaced(lang):
+        return text
+    keyed = [(src, _letters(src), any(c.isupper() for c in src[1:]))
+             for src, _ in sorted(terms, key=lambda p: -len(p[0]))]
+    keyed = [(src, key, name and len(key) >= RESTORE_NAME_MIN) for src, key, name in keyed if len(key) >= RESTORE_MIN]
+    words = text.split()
+    keys = [_letters(w) for w in words]
+    out, i, changed = [], 0, False
+    while i < len(words):
+        best = None
+        for src, key, name in keyed:
+            for n in (1, 2, 3):
+                if i + n > len(words):
+                    break
+                win = "".join(keys[i:i + n])
+                if win == key:
+                    cost = 0 if n > 1 or name else None
+                elif name and win[:1] == key[:1]:
+                    cost = _edits(win, key, RESTORE_EDITS)
+                else:
+                    cost = None
+                if cost is not None and cost <= RESTORE_EDITS and (best is None or cost < best[0]):
+                    best = (cost, n, src)
+        if best:
+            _, n, src = best
+            lead = re.match(r"\W*", words[i]).group()
+            trail = re.search(r"\W*$", words[i + n - 1]).group()
+            new = lead + src + trail
+            changed = changed or new != " ".join(words[i:i + n])
+            out.append(new)
+            i += n
+        else:
+            out.append(words[i])
+            i += 1
+    return " ".join(out) if changed else text

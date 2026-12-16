@@ -39,13 +39,13 @@ BACKENDS = {
 }
 # seconds a partial must survive before it counts as confirmed. Paraformer rewrites its
 # hypothesis; Nemotron (greedy transducer) only appends: 0 revisions in 66 partials measured.
-STABLE_SEC = {"paraformer": 1.0, "nemotron": 0.0, "zipformer": 1.0, "xasr": 0.0, "r2t2": 0.0}
+STABLE_SEC = {"paraformer": 1.0, "nemotron": 0.0, "zipformer": 1.0, "xasr": 0.0, "r2t2": 0.0, "parakeet-tdt": 1.0}
 
 
 def _backend_of(model_dir, default):
     """Which loader a model directory needs, from its name (paraformer has no joiner file)."""
     name = os.path.basename(model_dir.rstrip("/"))
-    for key in ("r2t2", "nemotron", "paraformer", "zipformer", "x-asr"):
+    for key in ("r2t2", "parakeet-tdt", "nemotron", "paraformer", "zipformer", "x-asr"):
         if key in name:
             return {"x-asr": "xasr"}.get(key, key)
     return default
@@ -91,6 +91,10 @@ def _build_recognizer(direction: str, rule2: float, rule3: float, endpointing: b
         # 10.8% at 8s, 12.0% at 5s. Without it, ASR fell 7-13s behind realtime end to end.
         return R2T2Recognizer(d, direction, chunk_sec=float(os.environ.get("R2T2_CHUNK_SEC", "0.16")),
                               window_sec=float(os.environ.get("R2T2_WINDOW_SEC", "8")))
+    if backend == "parakeet-tdt":  # experimental: an offline model recognizing the utterance again every 0.56s; English only
+        from dragoman.window_asr import WindowRecognizer
+        return WindowRecognizer(d, stop_age=float(os.environ.get("DRAGOMAN_WINDOW_STOP_AGE", "0")),
+                                pause=float(os.environ.get("DRAGOMAN_WINDOW_PAUSE", "1.0")))
     common = dict(tokens=f"{d}/tokens.txt", num_threads=4, sample_rate=16000, feature_dim=80,
                   enable_endpoint_detection=endpointing, rule1_min_trailing_silence=0.8,
                   rule2_min_trailing_silence=rule2, rule3_min_utterance_length=rule3, provider="cpu")
@@ -176,6 +180,8 @@ def asr_events(chunks, direction, rule2=0.6, rule3=15.0, endpointing=False, mode
                 st["speech_start"] = now_src()
             st["in_speech"] = True
             st["silence_start"] = None
+        elif st["in_speech"] and getattr(recognizer, "own_endpoints", False):
+            st["silence_start"] = st["silence_start"] if st["silence_start"] is not None else now_src()
         elif st["in_speech"]:
             if st["silence_start"] is None:
                 st["silence_start"] = now_src()
@@ -237,7 +243,8 @@ def run_asr_worker(in_q, out_q, direction: str, rule2=0.6, rule3=15.0,
                 commit(c.text, "prefix", c.src_start, c.src_end)
         elif ev[0] == "final":
             _, src, text, speech_end, reason = ev
-            out_q.put({"t": time.perf_counter(), "type": "final", "text": text, "src": src})
+            out_q.put({"t": time.perf_counter(), "type": "final", "text": text, "src": src,
+                       "soft": reason == "pause"})   # ended on a pause: no evidence the sentence is over
             c = sp.finalize(text, speech_end)
             if c:
                 commit(c.text, reason, c.src_start, c.src_end)

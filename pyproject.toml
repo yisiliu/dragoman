@@ -28,6 +28,7 @@ dependencies = [
     "sounddevice==0.5.6",
     "soundfile==0.14.0",
     "websockets==17.2",
+    "segno==1.6.6",   # the QR code of the listener address (broadcast)
     "mlx==0.32.5",
     "mlx-audio==0.6.9",
     "transformers==5.15.1",   # pulled in by mlx-audio; pinned to the measured version

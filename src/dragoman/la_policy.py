@@ -15,8 +15,25 @@ from dragoman.langs import pair, spaced
 
 
 class LocalAgreement:
-    def __init__(self, mt, direction, holdback=2, min_growth=0):
+    def __init__(self, mt, direction, holdback=2, min_growth=0, carry_max=0, resume=False, gate=0.0, src_hold=0):
+        """`carry_max` > 0: a final the recognizer made on a pause (`soft`) does not close the sentence while what
+        is open of it is no longer than this many characters: it is carried into the next utterance, and closes when
+        the next sentence begins, on the idle rule, or once it is longer than that."""
         self.mt = mt
+        self.carry_max = carry_max
+        # the idle rule translates what it has as a whole sentence and says it, as it always did, but leaves the
+        # sentence open: if the speaker goes on, the rest is translated with the whole source and what was said
+        self.resume = resume
+        # > 0: a silence (the idle rule, a pause final) asks the translator's language model whether the source
+        # reads as finished, mt.stop_prob(source) > gate. If not, and it is short enough to carry, only what the
+        # translation of the unfinished source holds is said and the sentence stays open.
+        self.gate = gate
+        # the last words / characters of a partial are not translated until the next update: it may end inside a word
+        self.src_hold = src_hold
+        self.pending = None     # the open sentence's whole source, held words included
+        self.said_whole = None  # the source the idle rule said in full
+        self.carry = ""         # the open sentence's source from utterances the recognizer already ended
+        self.between = False    # the recognizer ended its utterance and has not begun the next
         self.min_growth = min_growth  # source characters that must arrive before MT is asked again
         self.direction = pair(direction)
         self.source_spaced = spaced(self.direction.source)   # the two families of rules below:
@@ -37,12 +54,21 @@ class LocalAgreement:
         self.prev_hyp = None
         self.last_source = None
         self.sent_start = None
+        self.said_whole = None
+        self.pending = None
 
-    def update(self, text, now, final=False):
+    def update(self, text, now, final=False, soft=False):
         """`text` is the full ASR hypothesis of the current ASR utterance so far; `final`
-        means the recognizer ended that utterance (the next one starts from scratch)."""
-        text = self._clean(text)
+        means the recognizer ended that utterance (the next one starts from scratch); `soft`,
+        that it did so on a pause, which is no evidence that the sentence is over."""
+        if self.carry:   # leading punctuation belongs to the carried sentence here
+            text = re.sub(r"([，。？！；：、])\s+", r"\1", text).strip()
+            glue = " " if self.source_spaced and text and text[0] not in self._LEADING else ""
+            text = self.carry + glue + text
+        else:
+            text = self._clean(text)
         self.last_text = text
+        self.between = final
         # punctuation at the start of a sentence closes the one before: the recognizer prints the
         # full stop once the next sentence begins, and the idle rule may have closed it by then
         while self.offset < len(text) and text[self.offset] in self._LEADING:
@@ -56,25 +82,77 @@ class LocalAgreement:
             spoken.append(self._advance(text[start:start + end].strip(), now, True, start + end))
             if self.offset == start:  # MT was unreachable; retry on the next update
                 break
-        spoken.append(self._advance(text[self.offset:].strip(), now, final, len(text)))
+        rest = text[self.offset:].strip()
+        if self.said_whole is not None and rest != self.said_whole and rest.startswith(self.said_whole):
+            more = rest[len(self.said_whole):].strip()
+            if not final and len(more.split() if self.source_spaced else more) < self._PROBE[self.source_spaced]:
+                return None   # too little after the pause to tell a new sentence from a continuation
+            if self._new_sentence(rest):
+                self.history_src = (self.history_src + " " + self.said_whole).strip()
+                self.offset = text.index(self.said_whole, self.offset) + len(self.said_whole)
+                self._reset_sentence()
+                rest = text[self.offset:].strip()
+            else:
+                self.said_whole = None
+        carry = final and soft and 0 < len(rest) <= self.carry_max and not (self.gate and self._over(rest))
+        shown = rest
+        if self.src_hold and not final:
+            shown = " ".join(rest.split()[:-self.src_hold]) if self.source_spaced else rest[:-self.src_hold]
+        before = self.offset
+        spoken.append(self._advance(shown, now, final and not carry, len(text)))
+        if not final:
+            self.pending = rest if self.offset == before else None
         if final:
-            self._reset_utterance()
+            self.carry = text[self.offset:].strip() if carry and self.last_source is not None else ""
+            if self.carry:
+                self.last_text, self.offset = "", 0
+            else:
+                self._reset_utterance()
         spoken = [u for u in spoken if u]
         if len(spoken) <= 1:
             return spoken[0] if spoken else None
         raw = "".join(u.raw for u in spoken)
         return Utterance(raw.strip(), spoken[0].src_start, now, raw=raw)
 
+    _PROBE = {True: 2, False: 4}   # words / characters of right context (the literature: 1 to 6 words)
+    _STOPS = "。？！.?!"
+
+    def _new_sentence(self, source):
+        """After the idle rule said a sentence in full and the speaker went on: does the translator, forced to
+        continue what was said, put a full stop first? Then what came after the pause is a new sentence. The
+        recognizers print no stop here often enough (FLEURS: 'eleven thirty five PM The presence of'), and the
+        pause alone cannot tell (it closed 73 of 131 sentences in the middle on en_ins)."""
+        try:
+            hyp = self.mt.translate_prefix(self.direction, self.history_src, self.spoken, source, self.committed, False)
+        except OSError:
+            return True
+        return hyp[len(self.committed):].lstrip()[:1] in tuple(self._STOPS) if hyp.startswith(self.committed) else True
+
     def skip(self):
         """Give up on what was heard so far: the next update translates only what follows it."""
+        if self.between:
+            self.carry = ""
         self.offset = len(self.last_text)
         self._reset_sentence()
 
-    def idle(self, now):
-        """The speaker went quiet: say whatever is still unspoken."""
-        if not self.last_source:
+    def idle(self, now, force=False):
+        """The speaker went quiet: say whatever is still unspoken. `force`: the silence has lasted; close."""
+        source = self.pending or self.last_source
+        if not source:
             return None
-        return self._advance(self.last_source, now, True, len(self.last_text))
+        if not force and self.gate and len(source) <= self.carry_max and not self._over(source):
+            return self._advance(source, now, False, len(self.last_text), hold=True)
+        resume = self.resume and len(source) <= self.carry_max
+        utt = self._advance(source, now, not resume, len(self.last_text), flush=resume)
+        if self.between and self.last_source is None:
+            self.carry = ""
+        return utt
+
+    def _over(self, source):
+        try:
+            return self.mt.stop_prob(source.rstrip(self._LEADING)) > self.gate
+        except OSError:
+            return True
 
     # by whether the source is written with spaces
     _SENTENCE_END = {True: re.compile(r"(?<!\d)[.?!][\"')]?\s+(?=[A-ZÁÉÍÓÚÑÜ¿¡])"), False: re.compile(r"[。？！]")}
@@ -93,29 +171,40 @@ class LocalAgreement:
 
     _LEADING = "，。？！；：、,.?!;: "
 
-    def _advance(self, source, now, close, consumed):
+    def _advance(self, source, now, close, consumed, flush=False, hold=False):
         close = close or self._sentence_closed(source)
-        if not source or (source == self.last_source and not close):
+        if not source or (source == self.last_source and not close and not flush and not hold):
             return None
-        if (not close and self.last_source is not None
+        if (not close and not hold and self.last_source is not None
                 and len(source) - len(self.last_source) < self.min_growth
                 and source.startswith(self.last_source)):
             return None  # too little new source to change the translation: save the MT call
         if self.sent_start is None:
             self.sent_start = now
-        try:
-            hyp = self.mt.translate_prefix(self.direction, self.history_src, self.spoken,
-                                           source, self.committed, close)
-        except OSError:  # MT down / timed out: try again on the next update
-            return None
+        if close and self.said_whole is not None and source.rstrip(self._LEADING) == self.said_whole:
+            hyp = self.committed   # the idle rule already said this sentence in full
+        else:
+            try:
+                hyp = self.mt.translate_prefix(self.direction, self.history_src, self.spoken,
+                                               source, self.committed, close or flush)
+            except OSError:  # MT down / timed out: try again on the next update
+                return None
+        if flush and not hyp.startswith(self.committed):
+            close, flush = True, False   # the translator did not keep what was said: nothing to continue from
+        if flush:
+            self.said_whole = source
         self.last_source = source
         if not hyp.startswith(self.committed):
             hyp = self.committed + hyp
-        agreed = hyp if close else self._agreement(self.prev_hyp, hyp)
+        agreed = hyp if close or flush or hold else self._agreement(self.prev_hyp, hyp)
         self.prev_hyp = hyp
         new = agreed[len(self.committed):]
         self.committed = agreed
         utt = self._speak(new, now) if new.strip() else None
+        if flush:   # a continuation must not start after a full stop, nor after the dots the translator puts on
+            # a sentence it finds unfinished: forced to continue from them it says the whole sentence again
+            self.committed = self.committed.rstrip("。？！.?!… ")
+            self.prev_hyp = self.committed
         if close:  # rotate: the finished sentence becomes context for the next one
             self.history_src = (self.history_src + " " + source).strip()
             self.offset = consumed
@@ -240,42 +329,57 @@ class LaSession:
     Shared by the file-replay pipeline and the live loop. Times are source-clock seconds."""
 
     def __init__(self, mt, direction, holdback, idle_sec, speak_units, min_growth=0, eager=(0, 0.0),
-                 queued=lambda: 0.0):
+                 queued=lambda: 0.0, carry_max=0, resume=False, gate=0.0,
+                 hold_sec=0.0, src_hold=0):
         """`eager` = (units, seconds): hand over that many units without waiting for
         punctuation when no more than `seconds` of audio are still to be heard; `queued()`
         tells how many seconds that is right now."""
-        self.la = LocalAgreement(mt, direction, holdback=holdback, min_growth=min_growth)
+        self.la = LocalAgreement(mt, direction, holdback=holdback, min_growth=min_growth, carry_max=carry_max, resume=resume,
+                                 gate=gate, src_hold=src_hold)
         self.chunker = SpeechChunker(pair(direction).target, *speak_units, eager_units=eager[0])
         self.eager_within = eager[1]
         self.queued = queued
         self.idle_sec = idle_sec
+        self.hold_sec = hold_sec   # > 0: a sentence the gate kept open is closed after this much more silence
+        self.held = None           # when the idle rule left a sentence open
         self.last_partial = None
         self.unit_start = None
         self.last_emit = None
 
     def on_partial(self, text, src):
         self.last_partial = src
+        self.held = None
         was_open = self.la.last_source is not None or bool(text.strip())
         utt = self.la.update(text, src)
         return self._units(utt, src, closed=was_open and self.la.last_source is None)
 
-    def on_final(self, text, src):
+    def on_final(self, text, src, soft=False):
+        utt = self.la.update(text, src, final=True, soft=soft)
+        if self.la.carry:   # the sentence stays open: the idle rule still watches it
+            return self._units(utt, src, closed=False)
         self.last_partial = None
-        return self._units(self.la.update(text, src, final=True), src, closed=True)
+        return self._units(utt, src, closed=True)
 
     def skip(self):
         """Cancel: drop what is held for the next unit and what was heard of the current sentence."""
         self.la.skip()
         self.chunker.buf = ""
-        self.last_partial = self.unit_start = None
+        self.last_partial = self.unit_start = self.held = None
 
     def on_tick(self, src_now):
+        if self.held is not None and self.hold_sec and src_now - self.held >= self.hold_sec:
+            self.held = None
+            return self._units(self.la.idle(src_now, force=True), src_now, closed=True)
         if self.last_partial is None:
             return self._units(None, src_now, closed=False)
         if src_now - self.last_partial < self.idle_sec:
             return self._units(None, src_now, closed=False)
+        self.held = self.last_partial + self.idle_sec
         self.last_partial = None
-        return self._units(self.la.idle(src_now), src_now, closed=True)
+        utt = self.la.idle(src_now)
+        if self.la.last_source is None:
+            self.held = None
+        return self._units(utt, src_now, closed=True)   # what the idle rule says goes out, open sentence or not
 
     def _units(self, utt, src, closed):
         texts = self.chunker.push(utt.raw if utt else "", starving=self.queued() <= self.eager_within)

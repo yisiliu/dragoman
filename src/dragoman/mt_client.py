@@ -7,11 +7,12 @@
     Returns {action, spoken_text, consumed_end}.
 """
 import json
+import math
 import re
 import time
 import urllib.request
 
-from dragoman.glossary import acronyms, present
+from dragoman.glossary import acronyms, present, restore
 from dragoman.langs import LANGS, pair, spaced
 
 INTERP_SYS = {
@@ -175,6 +176,8 @@ class MtClient:
         p = pair(direction)
         if self.style == "hymt":
             lang = LANGS[p.target].name   # the model card: full language names, in the prompt's language
+            if self.glossary:   # "data set", "BIOS TMCRF": back to the glossary's spelling, or no term is found
+                source = restore(self.glossary, source, p.source)
             src = source if final else unfinished(source, p.source)
             terms = present(self.glossary, source, p.source) if self.glossary else []
             if self.keep_acronyms:
@@ -205,6 +208,17 @@ class MtClient:
             p = t["piece"]
             out.append(p if isinstance(p, str) else bytes(p).decode("utf-8", "ignore"))
         return out
+
+    def stop_prob(self, source):
+        """P(the next token is sentence-final punctuation) when the model simply continues `source`: whether a
+        transcript that has gone quiet reads as a finished sentence."""
+        req = urllib.request.Request(self.url.replace("/v1/chat/completions", "/completion"),
+                                     data=json.dumps({"prompt": source, "n_predict": 1, "n_probs": 40, "temperature": 0,
+                                                      "cache_prompt": True}).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            top = (json.load(resp).get("completion_probabilities") or [{}])[0].get("top_logprobs", [])
+        return sum(math.exp(c["logprob"]) for c in top if c["token"].strip()[:1] in tuple(".?!。？！"))
 
     def _stream(self, messages, max_tokens=600, timeout=8, strip=True):
         body = {

@@ -49,7 +49,16 @@ All numbers below were measured on one M3 Max (128 GB), plugged in. `docs/TECH-S
 
 ## Requirements
 
-- A Mac with Apple Silicon (MLX). Development and measurement used an M3 Max with 128 GB; smaller machines are untested. The translation model alone is 17 GB.
+- A Mac with Apple Silicon (MLX), by memory and chip:
+
+  | | Chip | Memory | Free disk | Status |
+  |---|---|---|---|---|
+  | Minimum | any Apple Silicon | 32 GB | 30 GB | worked out from the memory it uses; **not tested** |
+  | Recommended | M3 Max or a newer Max / Ultra | 48 GB or more | 30 GB | same chip class as the measurements; only 128 GB was tested |
+  | Measured | M3 Max (16 cores) | 128 GB | | every number in this repository |
+
+  - Memory while interpreting is about 24 GB: translation server 18 GB (Hy-MT2 30B-A3B, Q4_K_M, all layers on the GPU), speech synthesis 3.6 GB (Qwen3-TTS 1.7B, 8-bit), recognition 2.2 GB (Nemotron 0.6B, fp32; the Chinese recognizer is 0.6 GB on disk). One run, `bench.py` English → Chinese, 2026-12-13; the 18 GB is an earlier measurement. A 24 GB Mac cannot hold it; 32 GB leaves about 8 GB for everything else.
+  - Speed is the open question below a Max chip. The translation model is called on every recognizer update (about twice a second) and takes 0.1–0.23 s a call on the M3 Max; recognition runs on the CPU and is not the limit. A chip with a smaller GPU will fall further behind the speaker, by an amount nobody has measured. If you run it on one, `bench.py` prints the delay and whether the backlog grows.
 - Python 3.12. `pip install -e .` installs the pinned dependencies (`pyproject.toml`) and the `dragoman` command.
 - `ffmpeg`.
 - llama.cpp build b11064 (older builds fail with `unknown model architecture: 'hy_v3'`). `dragoman setup` downloads it.
@@ -74,7 +83,7 @@ dragoman setup                                   # downloads the models and llam
 dragoman check                                   # Python packages, models and tools: what is missing and where it goes
 dragoman live --direction en                     # you speak English, you hear Chinese (wear headphones)
 dragoman file talk.m4a --direction zh            # Chinese file → English interpretation + SRT
-dragoman broadcast --direction en --list-devices # then: --input-device N; prints the URL for listeners
+dragoman broadcast                               # prints a QR code for listeners and a host page with all the settings
 ```
 
 `--direction` names the **source** language; `en` is short for `en-zh` and `zh` for `zh-en`. The other pairs are written out: `en-es`, `es-en`, `zh-es`, `es-zh`.

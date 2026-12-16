@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 
+from dragoman import glossary
 from dragoman.glossary import acronyms, count, hotwords, load, present
 
 VOCAB = {"▁B", "ER", "T", "▁BE", "R", "▁multi", "ling", "ual", "▁京", "▁多", "▁安", "▁C", "O", "P", "▁罗", "E"}
@@ -46,6 +47,32 @@ class GlossaryTest(unittest.TestCase):
 
     def test_a_single_common_piece_is_not_a_hotword(self):
         self.assertEqual(hotwords([("B", "")], VOCAB), [])
+
+
+class RestoreTest(unittest.TestCase):
+    TERMS = [("dataset", "数据集"), ("pretrained", "预训练"), ("BiLSTM-CRF", "BiLSTM-CRF"),
+             ("KinyaBERT", "KinyaBERT"), ("BPE", "BPE"), ("online", "在线")]
+
+    def test_a_term_written_apart_is_put_back_together(self):
+        self.assertEqual(glossary.restore(self.TERMS, "a pre trained model on the data set, um", "en"),
+                         "a pretrained model on the dataset, um")
+
+    def test_a_name_the_recognizer_misspelled_is_restored(self):
+        self.assertEqual(glossary.restore(self.TERMS, "the BIOS TMCRF model and BILSDM CRF.", "en"),
+                         "the BiLSTM-CRF model and BiLSTM-CRF.")
+        self.assertEqual(glossary.restore(self.TERMS, "Kenya BERT is new", "en"), "KinyaBERT is new")
+
+    def test_an_ordinary_word_close_to_an_ordinary_term_is_left_alone(self):
+        text = "we retrained it with the data sets"
+        self.assertEqual(glossary.restore(self.TERMS, text, "en"), text)
+
+    def test_short_names_are_only_matched_exactly(self):
+        self.assertEqual(glossary.restore(self.TERMS, "the BPR and the BP", "en"), "the BPR and the BP")
+
+    def test_text_without_near_misses_comes_back_unchanged(self):
+        text = "The dataset is BiLSTM-CRF, nothing else."
+        self.assertEqual(glossary.restore(self.TERMS, text, "en"), text)
+        self.assertEqual(glossary.restore(self.TERMS, "数据 集", "zh"), "数据 集")
 
 
 class AcronymTest(unittest.TestCase):

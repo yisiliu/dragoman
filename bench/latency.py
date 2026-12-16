@@ -27,6 +27,16 @@ def laal(delays, src_dur, ref_len):
     return sum(d - i * pace for i, d in enumerate(delays[:tau])) / tau
 
 
+def yaal(delays, src_dur, ref_len):
+    """LongYAAL's per-segment term (Polák et al. 2025): LAAL without the cut at the source's end. LAAL stops counting
+    at the first token emitted after the sentence is over, so the later a sentence's tail comes the less of it is
+    measured; here every token the sentence got counts. Needs the tokens attributed by content (reseg.py)."""
+    if not delays:
+        return None
+    pace = src_dur / max(len(delays), ref_len)
+    return sum(d - i * pace for i, d in enumerate(delays)) / len(delays)
+
+
 def chrf(hyp, ref, max_n=6, beta=2.0):
     hyp, ref = re.sub(r"\s+", "", hyp), re.sub(r"\s+", "", ref)
     precisions, recalls = [], []

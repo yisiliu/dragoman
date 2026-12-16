@@ -115,7 +115,8 @@ Protocol (one connection = one interpretation):
 """),
         broadcast=t("""\
 示例：
-  dragoman broadcast --direction en --list-devices          列出本机的音频输入设备
+  dragoman broadcast                                        什么都不给：打开终端里打印的主持人页面，在那里选方向、音源、口令
+  dragoman broadcast --list-devices                         列出本机的音频输入设备
   dragoman broadcast --direction en --input-device 2        调音台/声卡的线路输入做音源；听众打开终端里打印的网址
   dragoman broadcast --direction en                         不指定设备：等浏览器扩展把会议网页的声音推过来
                                                       （扩展的"服务地址"填 ws://127.0.0.1:8770）
@@ -126,7 +127,8 @@ Protocol (one connection = one interpretation):
 推流只接受本机连接；--key 挡的是没拿到网址的人，口令在局域网里是明文。
 """, """\
 Examples:
-  dragoman broadcast --direction en --list-devices          list this machine's audio inputs
+  dragoman broadcast                                        nothing given: open the host's page it prints and set the direction, source and key there
+  dragoman broadcast --list-devices                         list this machine's audio inputs
   dragoman broadcast --direction en --input-device 2        a mixer / sound card line input is the source; listeners open the address printed
   dragoman broadcast --direction en                         no device: wait for the browser extension to bring a meeting tab's sound
                                                       (set the extension's server address to ws://127.0.0.1:8770)
@@ -259,7 +261,9 @@ def build_parser():
                                      "One source is interpreted; people on the local network open a page to hear the "
                                      "interpretation or the original and read the subtitles."),
                        epilog=ep["broadcast"], formatter_class=raw)
-    common(s)
+    s.add_argument("--direction", choices=choices(), metavar="DIR",
+                   help=direction_help + t("。不给：启动后在主持人页面选", ". Without it: pick one on the host's page once it runs"))
+    clone(s)
     s.add_argument("--input-device", metavar="DEVICE", help=t("音频输入设备的编号或名称（见 --list-devices）；不给则等客户端推流",
                                                               "number or name of the audio input (see --list-devices); without it, "
                                                               "wait for a client to bring the audio"))
@@ -425,7 +429,18 @@ def cmd_broadcast(args):
     _need_websockets("broadcast")
     from dragoman.broadcast import serve
     device = args.input_device
-    serve(args.host, args.port, args.direction, int(device) if device and device.isdigit() else device,
+    device = int(device) if device and device.isdigit() else device
+    if device is not None:   # before half a minute of loading models, not after
+        import sounddevice as sd
+        try:
+            usable = sd.query_devices(device)["max_input_channels"] > 0
+        except (ValueError, sd.PortAudioError):
+            usable = False
+        if not usable:
+            sys.exit(t(f"--input-device {device} 不是这台机器上的输入设备。dragoman broadcast --list-devices 列出可用的编号。",
+                       f"--input-device {device} is not an audio input of this machine. "
+                       "dragoman broadcast --list-devices lists the numbers that are."))
+    serve(args.host, args.port, args.direction, device,
           args.voices, args.glossary, args.clone_audio, args.clone_text, args.key, args.clone_lang, args.record)
 
 

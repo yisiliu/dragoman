@@ -215,7 +215,7 @@ src/dragoman/       安装出去的包
   cli.py            统一命令行工具（live / file / serve / broadcast / setup / check / stop）
   live_cli.py       实时入口（LiveInterpreter 薄壳）   offline_translate.py  离线：文件 → 对齐译文 + SRT
   setup_models.py   `dragoman setup` 的下载清单        ws_server.py    WebSocket 服务（`dragoman serve`）
-  broadcast.py + web/listen.html   会议广播（`dragoman broadcast`）与听众网页
+  broadcast.py + web/listen.html   会议广播（`dragoman broadcast`）与听众网页；web/host.html 是主持人页面
   assets/           默认参考音 ref_{zh,en,es} 和音色池 voices/（合成音，随包分发）
   config.py         产品配置（唯一来源）     profiles.py     live / offline × 方向 → 模型与策略
   api.py            LiveInterpreter（实时库接口）   mixer.py   输出混音（stereo/dual/mono）

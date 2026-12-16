@@ -60,7 +60,7 @@ LEGACY_SENTENCE = dict(
     tts_temperature=0.7, tts_context_chain=False, tts_rep_penalty=1.05, rule2=0.6, rule3=15.0, waitk=False,
     min_chars=12, interpret_mode=False, write_min=25, max_s=180, decision="mt", tts_process=False, holdback=2,
     idle_sec=1.5, speak_units=(4, 16), min_growth=0, tts_max_tempo=1.0, tts_ref_max_tempo=1.0,
-    speak_eager=(0, 0.0), tts_trim_head=False, voices="")
+    speak_eager=(0, 0.0), tts_trim_head=False, voices="", carry_max=0, gate=0.0)
 
 
 def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, mt_style=MT_STYLE,
@@ -78,7 +78,7 @@ def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, m
     cfg.update(overrides)
     (tts_temperature, tts_context_chain, tts_rep_penalty, rule2, rule3, waitk, min_chars, interpret_mode,
      write_min, max_s, decision, tts_process, holdback, idle_sec, speak_units, min_growth, tts_max_tempo,
-     tts_ref_max_tempo, speak_eager, tts_trim_head, voices) = (cfg[k] for k in LEGACY_SENTENCE)
+     tts_ref_max_tempo, speak_eager, tts_trim_head, voices, carry_max, gate) = (cfg[k] for k in LEGACY_SENTENCE)
     ctx = mp.get_context("spawn")
     asr_in = ctx.Queue(maxsize=64)
     asr_out = ctx.Queue()
@@ -231,6 +231,7 @@ def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, m
     session = LaSession(
         mt, lp, holdback, idle_sec, speak_units, min_growth, eager=speak_eager,
         queued=lambda: float("inf") if tts.busy() else speaker.backlog(time.perf_counter()),
+        carry_max=carry_max, gate=gate,
     ) if decision == "la" else None
     src_seen = (0.0, time.perf_counter())  # (source time of the newest ASR event, wall time it arrived)
 
@@ -267,7 +268,7 @@ def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, m
                 if ev["type"] == "partial":
                     say(session.on_partial(ev["text"], ev["src"]))
                 else:
-                    say(session.on_final(ev["text"], ev["src"]))
+                    say(session.on_final(ev["text"], ev["src"], soft=ev.get("soft", False)))
 
         # EOF: force-flush the remaining source
         if session:
