@@ -195,7 +195,7 @@ Python 环境：3.12，版本钉在 `pyproject.toml`（sherpa-onnx 2.0.3、mlx-a
 | 启动后一直 `⚠ 麦克风近乎静音` | 系统设置 → 声音 → 输入，检查设备和音量；仍不行 `sudo killall coreaudiod` |
 | 系统在翻译它自己说的话 | 没戴耳机。`--aec` 是实验性的回声消除（`src/dragoman/aec.py`，只在仿真里验证过）|
 | `port 8090 is taken by a server running …` | 8090 上是别的模型。`mt_server.ensure` 不再默默复用它；停掉它或设 `DRAGOMAN_MT_PORT` |
-| `llama-server did not start` | 看 `/tmp/dragoman-mt.log`。`unknown model architecture: 'hy_v3'` = 用到了旧版 llama.cpp，确认 `tools/llama-b11064/` 在 |
+| `llama-server did not start` | 看 `/tmp/dragoman-mt.log`（换了端口则是 `/tmp/dragoman-mt-<端口>.log`）。`unknown model architecture: 'hy_v3'` = 用到了旧版 llama.cpp，确认 `tools/llama-b11064/` 在 |
 | 译文每个短语说两遍 | llama-server 版本行为差异（新版会回显预填前缀）。`mt_client.join_prefill` 已兼容；若复现，先看是否换了 llama.cpp 版本 |
 | 延迟数字突然差很多 | 在用电池，或 GPU 被别的应用占着。看 `policy-only`，插电重跑 |
 | 音色越说越不像 | 检查 `tts_context_chain` 是否被打开了（应为 False）|

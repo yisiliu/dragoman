@@ -2,7 +2,7 @@
 
 The server is left running when dragoman exits, on purpose: loading the model takes ~20 s, and
 the next session (or a benchmark replay) then starts at once. `dragoman stop` ends it; its pid is
-recorded in PID_FILE so that only a server started here is ever signalled.
+recorded in pid_file() so that only a server started here is ever signalled.
 """
 import json
 import os
@@ -14,8 +14,19 @@ import urllib.request
 from dragoman.i18n import t
 from dragoman.config import LLAMA_SERVER, MT_MODEL, MT_PORT
 
-LOG_FILE = "/tmp/dragoman-mt.log"
-PID_FILE = "/tmp/dragoman-mt.pid"
+
+def _file(port, ext):
+    # one set of files per port: an application that runs its own server on another port must
+    # not have `dragoman stop` signal the one a terminal session started on 8090
+    return f"/tmp/dragoman-mt.{ext}" if port == 8090 else f"/tmp/dragoman-mt-{port}.{ext}"
+
+
+def pid_file(port=MT_PORT):
+    return _file(port, "pid")
+
+
+def log_file(port=MT_PORT):
+    return _file(port, "log")
 
 
 def serving(port=MT_PORT):
@@ -50,11 +61,11 @@ def ensure(port=MT_PORT, model=MT_MODEL, serving=serving, log=print):
     if state == "wrong":
         raise RuntimeError(f"port {port} is taken by a server running {served or 'an unnamed model'}, not "
                            f"{model}. Stop it, or set DRAGOMAN_MT_PORT to a free port.")
-    with open(LOG_FILE, "w") as out:
+    with open(log_file(port), "w") as out:
         proc = subprocess.Popen([LLAMA_SERVER, "-m", model, "-ngl", "99", "-c", "4096", "-np", "1",
                                  "--host", "127.0.0.1", "--port", str(port), "--temp", "0"],
                                 stdout=out, stderr=subprocess.STDOUT)
-    with open(PID_FILE, "w") as f:
+    with open(pid_file(port), "w") as f:
         f.write(str(proc.pid))
     for _ in range(120):
         if verdict(serving(port), model) == "ok":
@@ -66,12 +77,12 @@ def ensure(port=MT_PORT, model=MT_MODEL, serving=serving, log=print):
             break
         time.sleep(1)
     proc.terminate()
-    raise RuntimeError(f"llama-server did not start; see {LOG_FILE}")
+    raise RuntimeError(f"llama-server did not start; see {log_file(port)}")
 
 
 def _read_pid():
     try:
-        with open(PID_FILE) as f:
+        with open(pid_file()) as f:
             return int(f.read().strip())
     except (OSError, ValueError):
         return None
@@ -96,3 +107,10 @@ def stop(read_pid=_read_pid, command_of=_command_of, kill=_kill):
         return "not-ours"
     kill(pid)
     return "stopped"
+
+
+def end(proc, port=MT_PORT):
+    """End a server `ensure` started (its return value), and drop its pid record."""
+    proc.terminate()
+    if os.path.exists(pid_file(port)):
+        os.remove(pid_file(port))

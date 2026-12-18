@@ -6,10 +6,12 @@ each message is written in both at its call site. Manual: docs/MANUAL.md.
 """
 import argparse
 import importlib.util
+import json
 import os
 import shutil
 import signal
 import sys
+import tarfile
 
 from dragoman.i18n import t
 
@@ -253,6 +255,11 @@ def build_parser():
                                                                        "output layout (a client overrides it with ?layout=)"))
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--warm", action="store_true",
+                   help=t("给图形界面用：启动时就加载翻译模型，就绪后输出一行 {\"kind\": \"listening\", \"port\": N}，"
+                          "标准输入关闭时退出并停掉它拉起的翻译 server",
+                          "for a front end: load the translation model at once, print {\"kind\": \"listening\", \"port\": N} "
+                          "when ready, and exit, stopping the translation server it started, when standard input closes"))
     clone(s)
     s.add_argument("--voices", choices=voices, help=voices_help + t("；客户端可用 ?voices= 覆盖", "; a client overrides it with ?voices="))
 
@@ -279,9 +286,12 @@ def build_parser():
                                                    "a key for listening: the page then opens only with ?key=WORD "
                                                    "(the full address is printed)"))
 
-    sub.add_parser("check", help=t("环境自检", "check the environment"),
-                   description=t("检查模型、工具和翻译 server 是否就绪。", "Check that the models, tools and translation server are in place."),
-                   epilog=ep["check"], formatter_class=raw)
+    s = sub.add_parser("check", help=t("环境自检", "check the environment"),
+                       description=t("检查模型、工具和翻译 server 是否就绪。", "Check that the models, tools and translation server are in place."),
+                       epilog=ep["check"], formatter_class=raw)
+    s.add_argument("--json", action="store_true",
+                   help=t("输出 JSON：每一项、谁需要它、实时同传是否就绪",
+                          "print JSON: every item, what needs it, whether live interpretation is ready"))
     sub.add_parser("stop", help=t("关掉后台的翻译 server", "stop the translation server"),
                    description=t("关掉 dragoman 拉起的翻译 server（llama-server）。它默认留在后台：模型加载约 20 秒，留着下次启动才快。",
                                  "Stop the translation server (llama-server) dragoman started. It is left running by "
@@ -292,6 +302,9 @@ def build_parser():
                                      "Download the models and llama.cpp b11064 into the models folder."),
                        epilog=ep["setup"], formatter_class=raw)
     s.add_argument("--list", action="store_true", help=t("只列出还缺什么，不下载", "only list what is missing"))
+    s.add_argument("--json", action="store_true",
+                   help=t("进度按行输出 JSON（给图形界面用），下完不跑 check",
+                          "print progress as JSON lines (for a front end); check is not run afterwards"))
     s.add_argument("--dev", action="store_true", help=t("另外下载 CustomVoice TTS（4.5 GB，只有重新生成 fixtures 时要用）",
                                                         "also the CustomVoice TTS (4.5 GB; only needed to regenerate the test recordings)"))
     s.add_argument("--lang", nargs="+", default=[], choices=sorted(set(LANGS) - {"zh", "en"}), metavar="LANG",
@@ -345,6 +358,21 @@ def missing_required(items):
     return [n for n, ok, _ in items if not ok and not any(mark in n for mark in ("serve", "可选", "optional"))]
 
 
+def needed_by(name):
+    """Which use needs a check item: "optional", "file" (only `dragoman file`), else "live"."""
+    if any(mark in name for mark in ("可选", "optional")):
+        return "optional"
+    return "file" if any(mark in name for mark in ("ffmpeg", "ffprobe", "R2T2")) else "live"
+
+
+def check_report(items, mt_state):
+    """What `check --json` prints: an application gates on live_ready, not on the exit code
+    (ffmpeg is required by `check`, and live interpretation never runs it)."""
+    return {"items": [dict(name=n, ok=ok, hint=h, needs=needed_by(n)) for n, ok, h in items],
+            "mt": mt_state,
+            "live_ready": mt_state != "wrong" and all(ok for n, ok, _ in items if needed_by(n) == "live")}
+
+
 def cmd_setup(args):
     from dragoman import setup_models
     from dragoman.config import MODELS
@@ -355,18 +383,34 @@ def cmd_setup(args):
         print(t(f"还缺 {len(todo)} 个文件，{sum(s for _, _, s in todo) / 1e9:.1f} GB → {MODELS}",
                 f"{len(todo)} files missing, {sum(s for _, _, s in todo) / 1e9:.1f} GB → {MODELS}"))
         return 0
+    if args.json:
+        def emit(event):
+            print(json.dumps(event, ensure_ascii=False), flush=True)
+
+        try:
+            setup_models.run(MODELS, dev=args.dev, langs=args.lang, log=lambda *a: None, events=emit)
+        except setup_models.Failed as e:
+            emit({"kind": "failed", "path": os.path.relpath(e.path, MODELS) if e.path else "", "reason": str(e.code)})
+            return 1
+        except (OSError, tarfile.TarError) as e:   # unpacking, renaming: no traceback on a front end's pipe
+            emit({"kind": "failed", "path": "", "reason": str(e)})
+            return 1
+        return 0
     setup_models.run(MODELS, dev=args.dev, langs=args.lang)
     print()
     return cmd_check(args)
 
 
-def cmd_check(_args):
+def cmd_check(args):
     from dragoman import mt_server
     items = check_items()
+    state = mt_server.verdict(served := mt_server.serving(), mt_server.MT_MODEL)
+    if getattr(args, "json", False):
+        print(json.dumps(check_report(items, state), ensure_ascii=False))
+        return 0
     for name, ok, hint in items:
         optional = name not in missing_required([(name, False, hint)])
         print(f"  {'✓' if ok else '○' if optional else '✗'} {name}" + ("" if ok else f"   ← {hint}"))
-    state = mt_server.verdict(served := mt_server.serving(), mt_server.MT_MODEL)
     print(f"  {dict(ok='✓', start='○', wrong='✗')[state]} " + t("翻译 server", "translation server") + f" :{mt_server.MT_PORT}"
           + dict(ok="", start=t("   （未运行；live/file 会自动拉起）", "   (not running; live / file start it)"),
                  wrong=t(f"   ← 端口被另一个 server 占着（{served or '未报模型名'}）；停掉它，或用 DRAGOMAN_MT_PORT 换端口",
@@ -382,8 +426,8 @@ def cmd_check(_args):
 def cmd_stop(_args):
     from dragoman import mt_server
     state = mt_server.stop()
-    if state == "stopped" and os.path.exists(mt_server.PID_FILE):
-        os.remove(mt_server.PID_FILE)
+    if state == "stopped" and os.path.exists(mt_server.pid_file()):
+        os.remove(mt_server.pid_file())
     print({"stopped": t("翻译 server 已停止。", "The translation server was stopped."),
            "none": t("没有 dragoman 拉起的翻译 server 的记录（不是它启动的 server 不会去动）。",
                      "No record of a translation server started by dragoman (one it did not start is left alone)."),
@@ -415,7 +459,7 @@ def cmd_serve(args):
     _need_websockets("serve")
     from dragoman.ws_server import serve
     serve(args.host, args.port, args.direction, args.layout, args.clone_audio, args.clone_text, args.glossary,
-          args.voices, args.clone_lang)
+          args.voices, args.clone_lang, warm=args.warm)
 
 
 def cmd_broadcast(args):

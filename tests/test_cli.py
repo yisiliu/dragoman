@@ -3,7 +3,7 @@ import unittest
 
 os.environ["DRAGOMAN_LANG"] = "zh"   # the names below are the Chinese ones
 
-from dragoman.cli import build_parser, check_items
+from dragoman.cli import build_parser, check_items, check_report, needed_by
 
 
 class ParserTest(unittest.TestCase):
@@ -57,6 +57,35 @@ class CheckTest(unittest.TestCase):
         hints = [h for n, ok, h in check_items(exists=lambda p: False) if "ASR" in n or "VAD" in n or "CAM++" in n or "llama" in n]
         from dragoman.config import MODELS
         self.assertTrue(hints and all(MODELS in h for h in hints), hints)
+
+
+class CheckReportTest(unittest.TestCase):
+    def setUp(self):
+        self.all = check_items(exists=lambda p: True, which=lambda n: n, has=lambda m: object())
+
+    def test_what_only_file_mode_uses_is_marked_file(self):
+        marks = {n: needed_by(n) for n, _, _ in self.all}
+        self.assertEqual(marks["ffmpeg"], "file")
+        self.assertEqual(marks["ffprobe"], "file")
+        self.assertEqual([m for n, m in marks.items() if "R2T2" in n], ["file"])
+
+    def test_optional_items_are_marked_optional_and_websockets_is_needed_live(self):
+        marks = {n: needed_by(n) for n, _, _ in self.all}
+        self.assertEqual(sorted(m for n, m in marks.items() if "可选" in n or "optional" in n), ["optional", "optional"])
+        self.assertEqual([m for n, m in marks.items() if "websockets" in n], ["live"])
+
+    def test_live_is_ready_without_ffmpeg(self):
+        items = check_items(exists=lambda p: True, which=lambda n: None, has=lambda m: object())
+        report = check_report(items, "start")
+        self.assertTrue(report["live_ready"])
+        self.assertEqual(report["mt"], "start")
+        self.assertEqual(set(report["items"][0]), {"name", "ok", "hint", "needs"})
+
+    def test_live_is_not_ready_without_a_model_or_with_a_foreign_server_on_the_port(self):
+        from dragoman.config import MT_MODEL
+        items = check_items(exists=lambda p: p != MT_MODEL, which=lambda n: n, has=lambda m: object())
+        self.assertFalse(check_report(items, "start")["live_ready"])
+        self.assertFalse(check_report(self.all, "wrong")["live_ready"])
 
 
 if __name__ == "__main__":

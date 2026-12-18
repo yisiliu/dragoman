@@ -157,6 +157,14 @@ dragoman serve --direction zh --layout stereo --port 9000
 
 已实测：客户端按实时速度推一段 wav，收到连续的音频帧和字幕事件，`EOS` 后服务端把余下译文发完再关闭。
 
+给图形界面用的三个参数（命令行里一般用不到）：
+
+- `dragoman serve --warm --port 0`：启动时就加载翻译模型；就绪后在标准输出打一行 `{"kind": "listening", "port": N}`（N 是系统分配的端口）；标准输入关闭时退出，并停掉它自己拉起的翻译 server（本来就在跑的不动）。已实测（2026-12-18）：同传进行到一半时关掉它的标准输入，进程正常退出，识别、TTS、翻译三个子进程都没留下。
+- `dragoman setup --json`：进度按行输出 JSON：`plan`、`progress`（每个文件至多每 0.5 秒一条）、`retry`、`unpack`，最后是 `done` 或 `failed`。
+- `dragoman check --json`：每一项带 `needs`（`live` / `file` / `optional`），外加 `live_ready`。
+
+翻译 server 用 `DRAGOMAN_MT_PORT` 换端口后，它的 PID 和日志文件是 `/tmp/dragoman-mt-<端口>.pid` / `.log`；`dragoman stop` 只停当前端口上的那个。
+
 ### 会议广播 `dragoman broadcast`
 
 一路音源做一路同传，同一局域网里的人用手机打开网页就能听译音、听原声、看双语字幕。
@@ -236,7 +244,7 @@ interpret_file("talk16k.wav", "zh", "out.wav", layout="stereo")   # 离线，输
 | 想把翻译 server 停掉 | `dragoman stop` |
 | 帮助是英文的 / 想要英文 | `DRAGOMAN_LANG=zh` / `DRAGOMAN_LANG=en` |
 | 译文越来越落后 | GPU 被别的应用占着（视频、浏览器）或在用电池。关掉占 GPU 的应用、插电 |
-| 启动报 `llama-server did not start` | 看 `/tmp/dragoman-mt.log`；`dragoman check` 确认 llama.cpp 那一项打勾 |
+| 启动报 `llama-server did not start` | 看 `/tmp/dragoman-mt.log`（换了端口则是 `/tmp/dragoman-mt-<端口>.log`）；`dragoman check` 确认 llama.cpp 那一项打勾 |
 | 人名、术语总是听错 | 写进术语表（`--glossary`，见 §1）。没进术语表的生僻专名仍是识别模型的短板 |
 | 译文语速忽快忽慢 | 译文排队超过 1 秒时系统会把后面的段加速（最多 1.3 倍）来追上讲者；讲者停顿后恢复 |
 | 音色越说越不像 | 不应发生；若出现，确认没有把 `tts_context_chain` 打开 |

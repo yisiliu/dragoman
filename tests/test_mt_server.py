@@ -37,5 +37,15 @@ class PidFileTest(unittest.TestCase):
         self.assertEqual(mt_server.stop(read_pid=lambda: None, command_of=None, kill=None), "none")
 
 
+class FilesPerPortTest(unittest.TestCase):
+    def test_the_default_port_keeps_the_names_people_already_know(self):
+        self.assertEqual(mt_server.pid_file(8090), "/tmp/dragoman-mt.pid")
+        self.assertEqual(mt_server.log_file(8090), "/tmp/dragoman-mt.log")
+
+    def test_another_port_gets_its_own_files(self):
+        self.assertEqual(mt_server.pid_file(8190), "/tmp/dragoman-mt-8190.pid")
+        self.assertEqual(mt_server.log_file(8190), "/tmp/dragoman-mt-8190.log")
+
+
 if __name__ == "__main__":
     unittest.main()

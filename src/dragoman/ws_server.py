@@ -21,10 +21,13 @@ realtime pace; audio frames and text events received, EOS drained the tail).
 """
 import asyncio
 import json
+import sys
+import threading
 from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
+from dragoman import mt_server
 from dragoman.api import SR_OUT, LiveInterpreter
 from dragoman.i18n import t
 from dragoman.langs import choices
@@ -130,7 +133,7 @@ async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voi
 
 
 def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glossary=None, voices=None,
-          clone_lang=None):
+          clone_lang=None, warm=False):
     import websockets
 
     async def handler(ws):
@@ -142,9 +145,33 @@ def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glos
         await _session(ws, p["direction"], p["layout"], clone_audio, clone_text, glossary, p["voices"], clone_lang)
 
     async def main():
-        async with websockets.serve(handler, host, port, max_size=None):
-            print(f">>> ws://{host}:{port}  direction={direction} layout={layout}"
+        async with websockets.serve(handler, host, port, max_size=None) as server:
+            bound = server.sockets[0].getsockname()[1]   # port 0: whatever the system gave
+            print(f">>> ws://{host}:{bound}  direction={direction} layout={layout}"
                   + t("（?direction=&layout= 可覆盖）", " (?direction=&layout= override them)"), flush=True)
-            await asyncio.Future()
+            started = None
+            if warm:
+                # for a front end that owns this process: load the translation model now (~20 s)
+                # and not at the first session, say where to connect, and leave nothing behind
+                # when the front end goes away - also when it crashed (its end of stdin closes)
+                started = await asyncio.to_thread(mt_server.ensure, log=lambda *a: None)
+                print(json.dumps({"kind": "listening", "port": bound}), flush=True)
+                loop = asyncio.get_running_loop()
+
+                def leave():
+                    raise SystemExit(0)   # from a loop callback: the way SIGTERM ends this process
+
+                def watch():
+                    sys.stdin.buffer.read()
+                    loop.call_soon_threadsafe(leave)
+
+                # a daemon thread, not to_thread: an executor thread blocked in read() is joined
+                # at exit and would keep a SIGTERMed process alive
+                threading.Thread(target=watch, daemon=True).start()
+            try:
+                await asyncio.Future()
+            finally:   # stdin closed, SIGTERM, Ctrl-C: only a server this process started
+                if started:
+                    mt_server.end(started)
 
     asyncio.run(main())

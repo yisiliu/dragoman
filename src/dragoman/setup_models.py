@@ -100,6 +100,15 @@ def select(dev, langs=()):
     return [it for it in ITEMS if (dev or not it.dev) and (not it.langs or set(it.langs) & set(langs))]
 
 
+class Failed(SystemExit):
+    """Setup cannot go on. A SystemExit, so the command line still ends with its text; `path` is
+    the file it was about, for a front end that shows progress per file."""
+
+    def __init__(self, text, path=""):
+        super().__init__(text)
+        self.path = path
+
+
 def _size(path):
     return os.path.getsize(path) if os.path.exists(path) else None
 
@@ -121,7 +130,7 @@ def to_unpack(it, root, exists=os.path.exists):
     return bool(it.unpack) and not all(exists(os.path.join(root, p)) for p in it.provides)
 
 
-def fetch(url, path, size, tries=8, log=print):
+def fetch(url, path, size, tries=8, log=print, progress=None, retry=None):
     """Download to path, resuming a partial file; the result must be exactly `size` bytes."""
     part = path + ".part"
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -134,28 +143,38 @@ def fetch(url, path, size, tries=8, log=print):
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     resumed = r.status == 206
-                    done, shown = (have if resumed else 0), time.monotonic()
+                    done, shown, told = (have if resumed else 0), time.monotonic(), time.monotonic()
                     with open(part, "ab" if resumed else "wb") as f:
                         while chunk := r.read(1 << 20):
                             f.write(chunk)
                             done += len(chunk)
+                            if progress and time.monotonic() - told > 0.5:
+                                told = time.monotonic()
+                                progress(done)
                             if time.monotonic() - shown > 30:
                                 shown = time.monotonic()
                                 log(f"    {done / 1e9:.2f} / {size / 1e9:.2f} GB")
             except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
                 log(t(f"    中断（{e}），{attempt + 1}/{tries}，续传", f"    interrupted ({e}), {attempt + 1}/{tries}, resuming"))
+                if retry:
+                    retry(str(e))
                 time.sleep(min(30, 2 ** attempt))
                 continue
         if _size(part) == size:
             os.replace(part, path)
+            if progress:
+                progress(size)
             return
         log(t(f"    大小不符：{_size(part)} ≠ {size}，重下", f"    wrong size: {_size(part)} ≠ {size}, again"))
         os.remove(part)
-    raise SystemExit(t(f"下载失败：{url}\n重跑 dragoman setup 会从断点继续。",
-                       f"download failed: {url}\nRun dragoman setup again: it resumes."))
+    raise Failed(t(f"下载失败：{url}\n重跑 dragoman setup 会从断点继续。",
+                   f"download failed: {url}\nRun dragoman setup again: it resumes."), path)
 
 
-def run(root, dev=False, log=print, langs=()):
+def run(root, dev=False, log=print, langs=(), events=None):
+    """`events`, if given, is called with one dict per step (see `dragoman setup --json`); paths in
+    them are relative to the models folder."""
+    say = events or (lambda e: None)
     items = select(dev, langs)
     todo = pending(items, root)
     need = sum(size for _, path, size in todo) - sum(_size(path + ".part") or 0 for _, path, _ in todo)
@@ -164,7 +183,9 @@ def run(root, dev=False, log=print, langs=()):
     log(t(f"模型目录 {root}：还要下载 {len(todo)} 个文件，{need / 1e9:.1f} GB（可用 {free / 1e9:.0f} GB）",
           f"models folder {root}: {len(todo)} files to download, {need / 1e9:.1f} GB ({free / 1e9:.0f} GB free)"))
     if need > free:
-        raise SystemExit(t("磁盘空间不够。用 DRAGOMAN_MODELS 换一个目录。", "Not enough disk space. Set DRAGOMAN_MODELS to another folder."))
+        raise Failed(t("磁盘空间不够。用 DRAGOMAN_MODELS 换一个目录。", "Not enough disk space. Set DRAGOMAN_MODELS to another folder."))
+    say({"kind": "plan", "files": len(todo), "bytes": sum(size for _, _, size in todo)})
+    finished = 0
     for it in items:
         mine = pending([it], root)
         if not mine and not to_unpack(it, root):
@@ -172,12 +193,22 @@ def run(root, dev=False, log=print, langs=()):
             continue
         log(f"  ↓ {t(*it.label)}")
         for url, path, size in mine:
-            log(f"    {os.path.relpath(path, root)} ({size / 1e6:.0f} MB)")
-            fetch(url, path, size, log=log)
+            rel = os.path.relpath(path, root)
+            log(f"    {rel} ({size / 1e6:.0f} MB)")
+            if events:
+                fetch(url, path, size, log=log,
+                      progress=lambda done, rel=rel, size=size, base=finished: say(
+                          {"kind": "progress", "path": rel, "done": done, "size": size, "total_done": base + done}),
+                      retry=lambda reason, rel=rel: say({"kind": "retry", "path": rel, "reason": reason}))
+            else:
+                fetch(url, path, size, log=log)
+            finished += size
         if it.unpack:
             archive = os.path.join(root, it.files[0][1])
+            say({"kind": "unpack", "path": it.files[0][1]})
             with tarfile.open(archive) as tar:
                 tar.extractall(os.path.join(root, it.unpack), filter="tar")
             os.remove(archive)
             if it.rename:
                 os.rename(*(os.path.join(root, it.unpack, name) for name in it.rename))
+    say({"kind": "done"})

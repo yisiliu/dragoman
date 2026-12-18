@@ -1,4 +1,8 @@
+import contextlib
+import io
+import json
 import os
+import tempfile
 import unittest
 
 os.environ["DRAGOMAN_LANG"] = "zh"   # the names below are the Chinese ones
@@ -95,6 +99,93 @@ class ParserTest(unittest.TestCase):
     def test_setup_flags(self):
         a = build_parser().parse_args(["setup"])
         self.assertEqual((a.cmd, a.dev, a.list), ("setup", False, False))
+
+
+class EventsTest(unittest.TestCase):
+    def setUp(self):
+        self.it = sm.Item("x", ("甲", "X"), files=[("u/a", "d/a", 10), ("u/b", "d/b", 20)])
+
+    def run_with(self, fetch):
+        got = []
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(sm, "select", return_value=[self.it]), \
+                mock.patch.object(sm, "fetch", fetch):
+            sm.run(root, log=lambda *a: None, events=got.append)
+        return got
+
+    def test_a_run_reports_its_plan_each_file_and_the_end(self):
+        def fetch(url, path, size, tries=8, log=print, progress=None, retry=None):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(b"0" * size)
+            progress(size)
+
+        got = self.run_with(fetch)
+        self.assertEqual([e["kind"] for e in got], ["plan", "progress", "progress", "done"])
+        self.assertEqual(got[0], {"kind": "plan", "files": 2, "bytes": 30})
+        self.assertEqual(got[1], {"kind": "progress", "path": "d/a", "done": 10, "size": 10, "total_done": 10})
+        self.assertEqual(got[2]["total_done"], 30)
+
+    def test_an_interruption_is_reported_with_its_file(self):
+        def fetch(url, path, size, tries=8, log=print, progress=None, retry=None):
+            retry("timed out")
+            raise sm.Failed("download failed", path)
+
+        with self.assertRaises(sm.Failed) as failed:
+            self.run_with(fetch)
+        self.assertTrue(failed.exception.path.endswith("d/a"))
+
+    def test_without_events_nothing_changes(self):
+        seen = []
+
+        def fetch(url, path, size, tries=8, log=print, progress=None, retry=None):
+            seen.append((progress, retry))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(b"0" * size)
+
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(sm, "select", return_value=[self.it]), \
+                mock.patch.object(sm, "fetch", fetch):
+            sm.run(root, log=lambda *a: None)
+        self.assertEqual(seen, [(None, None), (None, None)])
+
+
+class SetupJsonTest(unittest.TestCase):
+    def call(self, run):
+        from dragoman.cli import cmd_setup
+        out = io.StringIO()
+        args = build_parser().parse_args(["setup", "--json"])
+        with mock.patch.object(sm, "run", run), contextlib.redirect_stdout(out):
+            code = cmd_setup(args)
+        return code, [json.loads(line) for line in out.getvalue().splitlines()]
+
+    def test_stdout_is_json_lines_only_and_check_does_not_follow(self):
+        def run(root, dev=False, log=print, langs=(), events=None):
+            log("text that must not reach stdout")
+            events({"kind": "plan", "files": 0, "bytes": 0})
+            events({"kind": "done"})
+
+        code, lines = self.call(run)
+        self.assertEqual((code, [e["kind"] for e in lines]), (0, ["plan", "done"]))
+
+    def test_a_failure_is_one_failed_line_and_a_non_zero_exit(self):
+        def run(root, dev=False, log=print, langs=(), events=None):
+            raise sm.Failed("磁盘空间不够", "")
+
+        code, lines = self.call(run)
+        self.assertEqual((code, lines), (1, [{"kind": "failed", "path": "", "reason": "磁盘空间不够"}]))
+
+    def test_the_file_a_failure_names_is_relative_like_every_other_path(self):
+        def run(root, dev=False, log=print, langs=(), events=None):
+            raise sm.Failed("download failed", os.path.join(MODELS, "d", "a"))
+
+        self.assertEqual(self.call(run)[1][0]["path"], "d/a")
+
+    def test_a_broken_archive_or_a_full_disk_is_a_failed_line_too(self):
+        def run(root, dev=False, log=print, langs=(), events=None):
+            raise OSError("No space left on device")
+
+        code, lines = self.call(run)
+        self.assertEqual((code, lines[0]["kind"], lines[0]["reason"]), (1, "failed", "No space left on device"))
 
 
 if __name__ == "__main__":
