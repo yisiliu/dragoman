@@ -76,6 +76,18 @@ class PendingTest(unittest.TestCase):
         self.assertEqual(sm.pending([it], "/m", set().__contains__), [("u/t.tgz", "/m/tools/t.tgz", 5)])
 
 
+class NeedTest(unittest.TestCase):
+    def test_what_a_download_already_holds_is_not_needed_again(self):
+        it = sm.Item("x", ("x", "x"), [("http://h/a", "a.bin", 100), ("http://h/b", "b.bin", 50)])
+        with tempfile.TemporaryDirectory() as root:
+            self.assertEqual(sm.need([it], root), 150)
+            with open(os.path.join(root, "a.bin.part"), "wb") as f:
+                f.write(b"x" * 60)
+            self.assertEqual(sm.need([it], root), 90)
+            os.rename(os.path.join(root, "a.bin.part"), os.path.join(root, "a.bin"))
+            self.assertEqual(sm.need([it], root), 50)
+
+
 class CheckOptionalTest(unittest.TestCase):
     def test_the_fixture_only_model_does_not_count_as_missing(self):
         items = check_items(exists=lambda p: p != TTS_MODEL_PRESET, which=lambda n: n, has=lambda m: object())

@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dragoman</title>
+<style>
+:root {
+  --paper: oklch(96.5% 0.012 85);
+  --paper-2: oklch(93% 0.016 85);
+  --rule: oklch(82% 0.02 80);
+  --ink: oklch(25% 0.02 60);
+  --ink-2: oklch(46% 0.02 65);
+  --ink-3: oklch(63% 0.02 70);
+  --seal: oklch(56% 0.19 33);
+  --seal-soft: oklch(56% 0.19 33 / 0.16);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  --pad: clamp(1.25rem, 4vw, 3.5rem);
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: clamp(16px, 0.55vw + 13px, 19px); }
+body { margin: 0 auto; padding: var(--pad); max-width: 78rem; min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; gap: clamp(1.5rem, 4vh, 3rem); }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--seal); outline-offset: 3px; }
+[hidden] { display: none !important; }
+.label { font-family: var(--sans); font-size: 0.68rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-2); }
+
+header { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; border-bottom: 1px solid var(--rule); padding-bottom: 0.8rem; }
+header .status::before { content: ""; display: inline-block; width: 0.5em; height: 0.5em; border-radius: 50%; margin-right: 0.6em; background: var(--ink-3); }
+header .status[data-on="ready"]::before { background: var(--ink); }
+header .status[data-on="live"]::before { background: var(--seal); animation: pulse 1.6s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { header .status::before { animation: none !important; } }
+.notice { font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); background: var(--paper-2); padding: 0.6rem 0.9rem; margin: 0; }
+
+h1 { font-weight: 400; font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.05; letter-spacing: -0.01em; margin: 0 0 1.2rem; max-width: 16em; }
+h1 em { font-style: italic; color: var(--seal); }
+.lede { color: var(--ink-2); max-width: 34em; line-height: 1.6; margin: 0 0 1.8rem; }
+.act { font-family: var(--sans); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.04em; padding: 0.85rem 1.6rem; background: var(--ink); color: var(--paper); transition: background 0.2s ease-out; }
+.act:hover:not(:disabled) { background: var(--seal); }
+.act:disabled { background: var(--rule); color: var(--ink-2); cursor: default; }
+.quiet { font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); border-bottom: 1px solid var(--rule); padding-bottom: 0.1rem; margin-left: 1.4rem; }
+.quiet:hover { color: var(--seal); border-color: var(--seal); }
+
+.bar { height: 3px; background: var(--rule); max-width: 40rem; margin: 2.2rem 0 0.9rem; }
+.bar i { display: block; height: 100%; width: 100%; background: var(--seal); transform-origin: left; transform: scaleX(0); transition: transform 0.5s ease-out; }
+.figures { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 0.95rem; margin: 0; }
+.file { font-family: var(--sans); font-size: 0.75rem; color: var(--ink-3); margin: 0.35rem 0 0; overflow-wrap: anywhere; }
+.reason { font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); border-left: 2px solid var(--rule); padding-left: 0.9rem; max-width: 44em; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+.desk { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2rem 2.4rem; margin-bottom: clamp(1.5rem, 4vh, 2.6rem); }
+.pair { display: flex; gap: 1.6rem; }
+.pair button { font-size: clamp(1.5rem, 3.4vw, 2.3rem); color: var(--ink-3); border-bottom: 2px solid transparent; padding-bottom: 0.15rem; transition: color 0.2s ease-out; }
+.pair button[aria-pressed="true"] { color: var(--ink); border-color: var(--seal); }
+.pair button:disabled { cursor: default; opacity: 0.55; }
+.ask { max-width: 34em; margin: 0 0 1.6rem; line-height: 1.6; }
+.ask p { margin: 0 0 1rem; }
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(1.2rem, 4vw, 3.5rem); border-top: 1px solid var(--rule); padding-top: 1rem; }
+.columns > div + div { border-left: 1px solid var(--rule); padding-left: clamp(1.2rem, 4vw, 3.5rem); margin-left: calc(-1 * clamp(0.6rem, 2vw, 1.75rem)); }
+.columns .text { margin-top: 0.9rem; line-height: 1.65; font-size: 1.08rem; max-height: 52vh; overflow-y: auto; }
+.columns p { margin: 0 0 0.9em; }
+.columns .partial { color: var(--ink-3); }
+.columns .empty { color: var(--ink-3); font-style: italic; }
+@media (max-width: 640px) { .columns { grid-template-columns: 1fr; } .columns > div + div { border-left: 0; padding-left: 0; margin-left: 0; border-top: 1px solid var(--rule); padding-top: 1rem; } }
+
+footer { border-top: 1px solid var(--rule); padding-top: 0.9rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); }
+footer summary { cursor: pointer; width: fit-content; }
+footer dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.4rem; margin: 1rem 0; max-width: 46rem; }
+footer dt { font-weight: 600; }
+footer dd { margin: 0; overflow-wrap: anywhere; }
+footer .quiet { margin-left: 0; }
+</style>
+</head>
+<body>
+<header>
+  <span class="label" data-t="kicker"></span>
+  <span class="label status" id="status" data-on="off"></span>
+</header>
+
+<main>
+  <p class="notice" id="browser" hidden data-t="browser"></p>
+
+  <section id="v-loading" hidden><p class="lede" data-t="connecting"></p></section>
+
+  <section id="v-gone" hidden>
+    <h1 data-t="goneTitle"></h1>
+    <p class="lede" data-t="goneBody"></p>
+  </section>
+
+  <section id="v-setup" hidden>
+    <h1 data-t="setupTitle"></h1>
+    <p class="lede" id="setup-body"></p>
+    <button class="act" id="install" data-t="download"></button>
+  </section>
+
+  <section id="v-installing" hidden>
+    <h1 data-t="installingTitle"></h1>
+    <p class="lede" data-t="installingBody"></p>
+    <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="bar"><i></i></div>
+    <p class="figures" id="figures"></p>
+    <p class="file" id="file"></p>
+  </section>
+
+  <section id="v-failed" hidden>
+    <h1 id="failed-title"></h1>
+    <p class="reason" id="reason"></p>
+    <p style="margin-top:1.8rem"><button class="act" id="retry" data-t="retry"></button><button class="quiet" id="copy" data-t="copy"></button></p>
+  </section>
+
+  <section id="v-main" hidden>
+    <div class="desk">
+      <div class="pair" role="group" id="pair">
+        <button data-dir="en" aria-pressed="true"></button>
+        <button data-dir="zh" aria-pressed="false"></button>
+      </div>
+      <button class="act" id="go"></button>
+    </div>
+    <div class="ask" id="ask" hidden>
+      <p data-t="headphones"></p>
+      <button class="act" id="yes" data-t="headphonesYes"></button><button class="quiet" id="no" data-t="cancel"></button>
+    </div>
+    <p class="reason" id="trouble" hidden></p>
+    <div class="columns">
+      <div><span class="label" data-t="heard"></span><div class="text" id="heard"></div></div>
+      <div><span class="label" data-t="spoken"></span><div class="text" id="spoken"></div></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <details>
+    <summary data-t="settings"></summary>
+    <dl>
+      <dt data-t="modelsLabel"></dt><dd id="models"></dd>
+      <dt data-t="memoryLabel"></dt><dd data-t="memory"></dd>
+      <dt data-t="browserLabel"></dt><dd data-t="browserNote"></dd>
+    </dl>
+    <button class="quiet" id="quit" data-t="quit"></button>
+  </details>
+</footer>
+
+<script type="module">
+import { apply, canStart, canSwitch, duration, eta, human, joined, merge, progress, view } from "./js/app-logic.js";
+
+const zh = (navigator.language || "en").toLowerCase().startsWith("zh");
+document.documentElement.lang = zh ? "zh" : "en";
+const T = {
+  kicker: ["Dragoman · 一台笔记本就能跑的同传", "Dragoman · an interpreter that runs on one laptop"],
+  connecting: ["正在连接…", "Connecting…"],
+  browser: ["请用 Chrome 或 Edge 打开这个页面。别的浏览器没有测过，麦克风可能用不了。",
+            "Open this page in Chrome or Edge. Other browsers are untested and the microphone may not work."],
+  goneTitle: ["Dragoman <em>没有在运行</em>", "Dragoman is <em>not running</em>"],
+  goneBody: ["双击“应用程序”里的 Dragoman 图标，这个页面会自己连上。", "Double-click Dragoman in Applications. This page reconnects by itself."],
+  setupTitle: ["先把<em>模型</em>下载下来", "First, download the <em>models</em>"],
+  download: ["开始下载", "Download"],
+  installingTitle: ["正在下载<em>模型</em>", "Downloading the <em>models</em>"],
+  installingBody: ["可以关掉这个页面，下载不会停。断了会自己接着下。", "You can close this page; the download goes on, and resumes if it breaks."],
+  failedTitle: ["<em>没装好</em>", "That <em>did not work</em>"],
+  mtFailedTitle: ["翻译引擎<em>没有启动</em>", "The translation engine <em>did not start</em>"],
+  retrying: ["网络断了，正在重试", "The network dropped; trying again"],
+  noStart: ["没能开始。", "It could not start."],
+  retry: ["重试", "Try again"], copy: ["复制诊断信息", "Copy the details"], copied: ["已复制", "Copied"],
+  headphones: ["戴好耳机了吗？外放的话，译音会被麦克风收回去再翻一遍。接下来浏览器会问能不能用麦克风，请选“访问该网站时允许”。",
+               "Headphones on? Through loudspeakers the microphone hears the interpretation and it gets interpreted again. The browser will now ask for the microphone: choose “Allow while visiting the site”."],
+  headphonesYes: ["戴好了，开始", "They are on. Start"], cancel: ["取消", "Cancel"],
+  heard: ["转录", "Transcript"], spoken: ["转译", "Translation"],
+  heardEmpty: ["讲者说的话会出现在这里。", "What the speaker says appears here."],
+  spokenEmpty: ["耳机里念出来的译文会出现在这里。", "What you hear in the headphones appears here."],
+  start: ["开始", "Start"], stop: ["停止", "Stop"], preparing: ["正在准备…", "Getting ready…"], loading: ["正在加载模型…", "Loading the models…"],
+  sOff: ["未连接", "Not connected"], sSetup: ["需要下载模型", "Models needed"], sInstalling: ["下载中", "Downloading"],
+  sStarting: ["正在准备", "Getting ready"], sReady: ["就绪", "Ready"], sLive: ["同传中", "Interpreting"], sFailed: ["出错了", "Failed"],
+  settings: ["设置", "Settings"], modelsLabel: ["模型文件夹", "Models folder"], memoryLabel: ["内存", "Memory"],
+  memory: ["Dragoman 开着就占约 18 GB 内存，同传时约 24 GB。没有页面连着 10 分钟后它会自己退出。",
+           "Dragoman holds about 18 GB of memory while it is open, about 24 GB while interpreting. It quits after ten minutes with no page connected."],
+  browserLabel: ["麦克风", "Microphone"],
+  browserNote: ["用的是系统默认的输入设备；要换，在“系统设置 → 声音”里换。", "The system's default input is used; change it in System Settings → Sound."],
+  quit: ["退出 Dragoman", "Quit Dragoman"],
+  micDenied: ["浏览器没有拿到麦克风。点地址栏左边的图标，把麦克风改成“允许”，再点开始。",
+              "The browser did not get the microphone. Click the icon left of the address, allow the microphone, then press Start."],
+  lost: ["连接断了。", "The connection was lost."],
+  en: ["英 → 中", "English → 中文"], zhDir: ["中 → 英", "中文 → English"],
+};
+const t = (k) => T[k][zh ? 0 : 1];
+for (const el of document.querySelectorAll("[data-t]")) el.innerHTML = t(el.dataset.t);
+const $ = (id) => document.getElementById(id);
+const dirButtons = [...document.querySelectorAll("#pair button")];
+dirButtons[0].textContent = t("en"); dirButtons[1].textContent = t("zhDir");
+
+const q = new URLSearchParams(location.search);
+const ua = navigator.userAgent;
+$("browser").hidden = /Chrome\//.test(ua) && !/OPR\//.test(ua);
+
+let state = null, connected = false, control = null;
+let session = "idle", direction = "en", asked = false, live = null;
+let transcript = { heard: [], partial: "", spoken: [] }, breaks = [];
+const samples = [];
+const stats = { final: 0, interp: 0, last: "", chunks: 0, peak: 0, frames: 0 };
+
+function render() {
+  const v = view(state, connected);
+  for (const name of ["loading", "gone", "setup", "installing", "failed", "main"]) $("v-" + name).hidden = name !== v;
+  const status = !connected ? "sOff" : session === "running" ? "sLive"
+    : { "need-setup": "sSetup", installing: "sInstalling", starting: "sStarting", ready: "sReady", failed: "sFailed" }[state ? state.phase : ""] || "sOff";
+  $("status").textContent = t(status);
+  $("status").dataset.on = status === "sLive" ? "live" : status === "sReady" ? "ready" : "off";
+  if (!state) return;
+  if (v === "setup") {
+    const short = state.missing_bytes - state.free_bytes;
+    $("setup-body").textContent = short > 0
+      ? (zh ? `要下载 ${human(state.missing_bytes)}，磁盘只剩 ${human(state.free_bytes)}，还差 ${human(short)}。腾出空间后刷新这个页面。`
+            : `${human(state.missing_bytes)} to download and only ${human(state.free_bytes)} free: ${human(short)} short. Make room, then reload this page.`)
+      : (zh ? `要下载 ${human(state.missing_bytes)}，磁盘还剩 ${human(state.free_bytes)}。只需要下这一次，之后都在这台电脑上运行，不联网。`
+            : `${human(state.missing_bytes)} to download, ${human(state.free_bytes)} free. Once only: after that everything runs on this computer, offline.`);
+    $("install").disabled = short > 0;
+  }
+  if (v === "installing") {
+    const p = progress(state.plan, state.last);
+    $("bar").firstElementChild.style.transform = `scaleX(${p.fraction})`;
+    $("bar").setAttribute("aria-valuenow", String(Math.round(p.fraction * 100)));
+    const left = p.total ? eta(samples, p.total) : null;
+    $("figures").textContent = p.total ? `${human(p.done)} / ${human(p.total)}` + (left === null ? "" : ` · ${duration(left, zh)}`) : t("preparing");
+    $("file").textContent = p.waiting ? `${t("retrying")} · ${p.file} · ${p.waiting}` : p.file;
+  }
+  if (v === "failed") {
+    $("failed-title").innerHTML = t(state.failed_at === "translation" ? "mtFailedTitle" : "failedTitle");
+    $("reason").textContent = state.error || "";
+  }
+  if (v === "main") {
+    const go = $("go");
+    go.textContent = session === "running" ? t("stop") : session === "loading" ? t("loading") : state.phase === "ready" ? t("start") : t("preparing");
+    go.disabled = !(session === "running" || canStart(state, session));
+    go.hidden = session === "asking";
+    $("ask").hidden = session !== "asking";
+    for (const b of dirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = !canSwitch(session); }
+    paint();
+  }
+}
+
+function paint() {
+  const para = (list) => {
+    const out = []; let from = 0;
+    for (const at of [...breaks, list.length]) { if (at > from) out.push(joined(list.slice(from, at))); from = at; }
+    return out;
+  };
+  const fill = (el, paras, partial, empty) => {
+    el.replaceChildren();
+    for (const text of paras) { const p = document.createElement("p"); p.textContent = text; el.append(p); }
+    if (partial) { const p = document.createElement("p"); p.className = "partial"; p.textContent = partial; el.append(p); }
+    if (!el.children.length) { const p = document.createElement("p"); p.className = "empty"; p.textContent = empty; el.append(p); }
+    el.scrollTop = el.scrollHeight;
+  };
+  fill($("heard"), transcript.heard, transcript.partial, t("heardEmpty"));
+  fill($("spoken"), para(transcript.spoken), "", t("spokenEmpty"));
+}
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/control`);
+  ws.onopen = () => { connected = true; control = ws; };
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.kind === "state") { if (state && state.phase !== m.phase) samples.length = 0; state = m; }
+    else if (state) {
+      if (m.kind === "plan") state.plan = m; else state.last = merge(state.last, m);
+      if (typeof m.total_done === "number") { samples.push([performance.now() / 1000, m.total_done]); if (samples.length > 200) samples.shift(); }
+    }
+    render();
+  };
+  ws.onclose = () => { connected = false; control = null; if (session !== "idle") stop(t("lost")); render(); setTimeout(connect, 2000); };
+}
+
+function trouble(text) { $("trouble").textContent = text; $("trouble").hidden = !text; }
+
+async function start() {
+  session = "loading"; trouble(""); render();
+  transcript = { heard: [], partial: "", spoken: [] }; breaks = [];
+  let stream;
+  try {
+    // the browser's call processing is made for telephony and changes what the recognizer hears
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  } catch (e) { session = "idle"; trouble(t("micDenied")); render(); return; }
+  const capture = new AudioContext({ sampleRate: 16000 }), out = new AudioContext({ sampleRate: 24000 });
+  try {
+    await Promise.all([capture.audioWorklet.addModule("./js/capture-worklet.js"), out.audioWorklet.addModule("./js/player-worklet.js")]);
+  } catch (e) {   // nothing may stay open: not the microphone, not the contexts
+    for (const track of stream.getTracks()) track.stop();
+    capture.close(); out.close();
+    session = "idle"; trouble(`${t("noStart")} ${e.message || e}`); render(); return;
+  }
+  const ws = new WebSocket(`ws://${location.host}/live?direction=${direction}&layout=mono&voices=pool`);
+  ws.binaryType = "arraybuffer";
+  const mic = new AudioWorkletNode(capture, "capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+  capture.createMediaStreamSource(stream).connect(mic);
+  const player = new AudioWorkletNode(out, "player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
+  player.connect(out.destination);
+  live = { ws, stream, contexts: [capture, out], ready: false };
+  mic.port.onmessage = (e) => {
+    if (!(live && live.ready && ws.readyState === WebSocket.OPEN)) return;
+    if (asked && q.get("e2e")) { stats.chunks++; for (const x of new Int16Array(e.data)) stats.peak = Math.max(stats.peak, Math.abs(x)); }
+    ws.send(e.data);
+  };
+  ws.onmessage = (e) => {
+    if (typeof e.data !== "string") { stats.frames++; player.port.postMessage(e.data, [e.data]); return; }
+    const ev = JSON.parse(e.data);
+    if (ev.kind === "ready") { live.ready = true; session = "running"; }
+    else if (ev.kind === "error") trouble(ev.text);
+    else if (ev.kind === "direction") direction = ev.direction;
+    else {
+      transcript = apply(transcript, ev);
+      if (ev.kind === "final") { breaks.push(transcript.spoken.length); stats.final++; }
+      if (ev.kind === "interp") { stats.interp++; stats.last = ev.text; }
+    }
+    render();
+  };
+  // closed by the other side: say so, unless the server already said why
+  ws.onclose = () => { if (live && live.ws === ws) stop($("trouble").hidden ? t(session === "running" ? "lost" : "noStart") : ""); };
+}
+
+function stop(why = "") {
+  const l = live; live = null;
+  if (l) {
+    if (l.ws.readyState === WebSocket.OPEN) { l.ws.send("CANCEL"); l.ws.close(); }   // stop means silence now
+    for (const track of l.stream.getTracks()) track.stop();
+    for (const c of l.contexts) c.close();
+  }
+  session = "idle"; if (why) trouble(why); render();
+}
+
+$("install").onclick = $("retry").onclick = () => control && control.send(JSON.stringify({ do: "install" }));
+$("quit").onclick = () => control && control.send(JSON.stringify({ do: "quit" }));
+$("copy").onclick = async () => {
+  await navigator.clipboard.writeText(JSON.stringify({ state, browser: ua }, null, 2));
+  $("copy").textContent = t("copied");
+};
+$("go").onclick = () => {
+  if (session === "running") return stop();
+  if (asked) return start();
+  session = "asking"; render();
+};
+$("yes").onclick = () => { asked = true; start(); };
+$("no").onclick = () => { session = "idle"; render(); };
+for (const b of dirButtons) b.onclick = () => {
+  if (b.dataset.dir === direction) return;
+  if (session === "running" && live) live.ws.send(`DIRECTION ${b.dataset.dir}`);   // the page follows the server's answer
+  else { direction = b.dataset.dir; render(); }
+};
+
+const id = fetch("/id").then((r) => r.json()).catch(() => ({}));
+id.then((x) => { $("models").textContent = x.models || ""; });
+
+const demo = q.get("demo");   // ?demo=setup|installing|failed|main|gone: the faces of the page, without a service behind it
+if (demo) {
+  connected = demo !== "gone";
+  state = { setup: { phase: "need-setup", missing_bytes: 26.9e9, free_bytes: 310e9 },
+            installing: { phase: "installing", plan: { bytes: 26.9e9 }, last: { total_done: 11.3e9, path: "mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf" } },
+            failed: { phase: "failed", error: "mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf: download failed: <urlopen error timed out>" },
+            main: { phase: "ready" }, gone: null }[demo] || null;
+  if (demo === "installing") samples.push([0, 9.9e9], [20, 11.3e9]);
+  if (demo === "main") { transcript = { heard: ["Technological developments have repeatedly transformed the practice of mathematics."], partial: "Recent artificial intelligence technologies, including symbolic", spoken: ["技术发展", "一再改变了", "数学的实践。"] }; breaks = [3]; session = q.get("live") ? "running" : "idle"; }
+  render();
+} else {
+  render();
+  connect();
+}
+
+// ?e2e=en|zh (bench/app_e2e.py): start by itself once ready, stop after `secs`, report on the console.
+// Only a service started for that test (DRAGOMAN_E2E) allows it: a link from another site must
+// never be able to open the microphone without a click.
+if (["en", "zh"].includes(q.get("e2e")) && (await id).e2e) {
+  direction = q.get("e2e"); asked = true;
+  const secs = +(q.get("secs") || 60);
+  const wait = setInterval(() => {
+    if (!canStart(state, session)) return;
+    clearInterval(wait);
+    start();
+    const began = setInterval(() => {
+      if (session !== "running") return;
+      clearInterval(began);
+      setTimeout(() => {
+        console.log("E2E " + JSON.stringify({ ...stats, heard: transcript.heard }));
+        stop();
+      }, secs * 1000);
+    }, 100);
+  }, 200);
+}
+</script>
+</body>
+</html>

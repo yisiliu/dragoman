@@ -47,5 +47,38 @@ class FilesPerPortTest(unittest.TestCase):
         self.assertEqual(mt_server.log_file(8190), "/tmp/dragoman-mt-8190.log")
 
 
+class LlamaPathTest(unittest.TestCase):
+    def test_the_build_setup_installs_is_found_when_it_is_asked_for_not_at_import(self):
+        from dragoman import config
+        build = config.MODELS + "/tools/llama-b11064/llama-server"
+        self.assertEqual(config.llama_server(exists=lambda p: True), build)
+        self.assertEqual(config.llama_server(exists=lambda p: False), "llama-server")
+
+    def test_ensure_starts_the_build_that_is_there_now(self):
+        from unittest import mock
+        started = []
+
+        class Proc:
+            pid = 1
+
+            def poll(self):
+                return 0   # it "exited": ensure gives up at once instead of waiting two minutes
+
+            def terminate(self):
+                pass
+
+        def popen(argv, **kw):
+            started.append(argv[0])
+            return Proc()
+
+        with mock.patch.object(mt_server.subprocess, "Popen", popen), \
+                mock.patch.object(mt_server, "llama_server", lambda: "/now/llama-server"), \
+                mock.patch.object(mt_server, "log_file", lambda port: "/dev/null"), \
+                mock.patch.object(mt_server, "pid_file", lambda port: "/dev/null"), \
+                self.assertRaises(RuntimeError):
+            mt_server.ensure(port=1, model="/x/model.gguf", serving=lambda port: None)
+        self.assertEqual(started, ["/now/llama-server"])
+
+
 if __name__ == "__main__":
     unittest.main()

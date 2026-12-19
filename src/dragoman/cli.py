@@ -21,6 +21,7 @@ def _doc():
 dragoman — 本地同声传译（Apple Silicon，全部模型本地运行）。
 
 子命令：
+  app     网页界面：在浏览器里下载模型、开始和停止实时同传（不用记参数）
   live    实时同传：麦克风进、译文语音出（或测试模式喂文件）
   file    离线同传：音频文件进，时间轴对齐的译文语音 + SRT 字幕出
   serve   把实时同传开成本地 WebSocket 服务
@@ -35,6 +36,7 @@ dragoman — 本地同声传译（Apple Silicon，全部模型本地运行）。
 dragoman - local simultaneous interpretation (Apple Silicon; every model runs on this machine).
 
 Commands:
+  app     the interface in a browser: download the models, start and stop live interpretation
   live    live interpretation: microphone in, interpreted speech out (or a file, to test)
   file    a recording in; interpreted speech aligned to its timeline, and SRT subtitles, out
   serve   live interpretation as a local WebSocket service
@@ -50,6 +52,16 @@ The interface follows the system locale; DRAGOMAN_LANG=zh or en chooses.
 
 def _epilogs():
     return dict(
+        app=t("""\
+示例：
+  dragoman app          然后在浏览器里打开 http://127.0.0.1:8780/（请用 Chrome 或 Edge）
+页面上可以下载模型、选方向、开始和停止。关掉网页不会停下载；点页面上的"退出"才结束服务。
+""", """\
+Examples:
+  dragoman app          then open http://127.0.0.1:8780/ in a browser (Chrome or Edge)
+The page downloads the models, picks the direction, starts and stops. Closing the page does not
+stop a download; "Quit" on the page ends the service.
+"""),
         live=t("""\
 示例：
   dragoman live --direction en-zh                 你说英文，耳机里听中文（双声道译文）；en 是 en-zh 的简写
@@ -292,6 +304,15 @@ def build_parser():
     s.add_argument("--json", action="store_true",
                    help=t("输出 JSON：每一项、谁需要它、实时同传是否就绪",
                           "print JSON: every item, what needs it, whether live interpretation is ready"))
+    s = sub.add_parser("app", help=t("网页界面（浏览器里操作）", "the interface in a browser"),
+                       description=t("在本机 127.0.0.1:8780 开一个网页：下载模型、开始和停止实时同传。只有这台机器能访问。"
+                                     "没有网页连着 10 分钟后自己退出。翻译 server 用 8790 端口，不和命令行的 8090 抢。",
+                                     "Serve a page on 127.0.0.1:8780 of this machine: download the models, start and stop live "
+                                     "interpretation. Only this machine can reach it. It exits after ten minutes without a page "
+                                     "connected. Its translation server uses port 8790, not the 8090 of the command line."),
+                       epilog=ep["app"], formatter_class=raw)
+    s.add_argument("--port", type=int, default=8780, help=argparse.SUPPRESS)    # for the tests: the browser's
+    s.add_argument("--idle", type=float, default=600, help=argparse.SUPPRESS)   # microphone grant belongs to 8780
     sub.add_parser("stop", help=t("关掉后台的翻译 server", "stop the translation server"),
                    description=t("关掉 dragoman 拉起的翻译 server（llama-server）。它默认留在后台：模型加载约 20 秒，留着下次启动才快。",
                                  "Stop the translation server (llama-server) dragoman started. It is left running by "
@@ -462,6 +483,19 @@ def cmd_serve(args):
           args.voices, args.clone_lang, warm=args.warm)
 
 
+def cmd_app(args):
+    _need_websockets("app")
+    from dragoman import webapp
+    webapp.serve(args.port, args.idle)
+
+
+def app_env(argv, env):
+    """`dragoman app` runs its own translation server: its port has to be decided before
+    dragoman.config is imported, which reads DRAGOMAN_MT_PORT once."""
+    if argv[:1] == ["app"]:
+        env.setdefault("DRAGOMAN_MT_PORT", "8790")
+
+
 def cmd_broadcast(args):
     if args.list_devices:
         import sounddevice as sd
@@ -493,9 +527,10 @@ def main():
     # `kill` must end the recognizer and TTS processes too: only a Python exit terminates them. A
     # broadcast ended by SIGTERM left both behind (4.3 GB of resident memory, measured 2026-12-11).
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    app_env(sys.argv[1:], os.environ)
     args = build_parser().parse_args()
     return {"check": cmd_check, "setup": cmd_setup, "stop": cmd_stop, "live": cmd_live, "file": cmd_file,
-            "serve": cmd_serve, "broadcast": cmd_broadcast}[args.cmd](args)
+            "serve": cmd_serve, "broadcast": cmd_broadcast, "app": cmd_app}[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 from dragoman.i18n import t
-from dragoman.config import LLAMA_SERVER, MT_MODEL, MT_PORT
+from dragoman.config import MT_MODEL, MT_PORT, llama_server
 
 
 def _file(port, ext):
@@ -62,7 +62,7 @@ def ensure(port=MT_PORT, model=MT_MODEL, serving=serving, log=print):
         raise RuntimeError(f"port {port} is taken by a server running {served or 'an unnamed model'}, not "
                            f"{model}. Stop it, or set DRAGOMAN_MT_PORT to a free port.")
     with open(log_file(port), "w") as out:
-        proc = subprocess.Popen([LLAMA_SERVER, "-m", model, "-ngl", "99", "-c", "4096", "-np", "1",
+        proc = subprocess.Popen([llama_server(), "-m", model, "-ngl", "99", "-c", "4096", "-np", "1",
                                  "--host", "127.0.0.1", "--port", str(port), "--temp", "0"],
                                 stdout=out, stderr=subprocess.STDOUT)
     with open(pid_file(port), "w") as f:

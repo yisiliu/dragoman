@@ -24,7 +24,15 @@ TTS_MODEL_PRESET = f"{MODELS}/tts-cv"  # CustomVoice: preset voices, no referenc
 MT_MODEL = f"{MODELS}/mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf"
 # its hy_v3 architecture needs llama.cpp >= b11064; brew's b8230 cannot load it
 _LLAMA_BUILD = f"{MODELS}/tools/llama-b11064/llama-server"
-LLAMA_SERVER = _LLAMA_BUILD if os.path.exists(_LLAMA_BUILD) else "llama-server"
+
+
+def llama_server(exists=os.path.exists):
+    """Asked for when the server is started, not at import: `dragoman app` runs before the models
+    are downloaded and starts the server in the same process once they are."""
+    return _LLAMA_BUILD if exists(_LLAMA_BUILD) else "llama-server"
+
+
+LLAMA_SERVER = llama_server()
 MT_STYLE = "hymt"
 # DRAGOMAN_MT_PORT / DRAGOMAN_JUDGE_PORT move the two local servers off their default ports
 MT_PORT = int(os.environ.get("DRAGOMAN_MT_PORT") or 8090)

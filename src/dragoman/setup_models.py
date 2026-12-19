@@ -124,6 +124,12 @@ def pending(items, root, exists=os.path.exists):
     return out
 
 
+def need(items, root):
+    """Bytes still to download: what is missing, less what interrupted downloads already hold."""
+    todo = pending(items, root)
+    return sum(size for _, _, size in todo) - sum(_size(path + ".part") or 0 for _, path, _ in todo)
+
+
 def to_unpack(it, root, exists=os.path.exists):
     """An archive item whose contents are not there: also when the archive itself is (a run that was
     interrupted while unpacking used to be reported as done for ever after)."""
@@ -177,12 +183,12 @@ def run(root, dev=False, log=print, langs=(), events=None):
     say = events or (lambda e: None)
     items = select(dev, langs)
     todo = pending(items, root)
-    need = sum(size for _, path, size in todo) - sum(_size(path + ".part") or 0 for _, path, _ in todo)
+    left = need(items, root)
     os.makedirs(root, exist_ok=True)
     free = shutil.disk_usage(root).free
-    log(t(f"模型目录 {root}：还要下载 {len(todo)} 个文件，{need / 1e9:.1f} GB（可用 {free / 1e9:.0f} GB）",
-          f"models folder {root}: {len(todo)} files to download, {need / 1e9:.1f} GB ({free / 1e9:.0f} GB free)"))
-    if need > free:
+    log(t(f"模型目录 {root}：还要下载 {len(todo)} 个文件，{left / 1e9:.1f} GB（可用 {free / 1e9:.0f} GB）",
+          f"models folder {root}: {len(todo)} files to download, {left / 1e9:.1f} GB ({free / 1e9:.0f} GB free)"))
+    if left > free:
         raise Failed(t("磁盘空间不够。用 DRAGOMAN_MODELS 换一个目录。", "Not enough disk space. Set DRAGOMAN_MODELS to another folder."))
     say({"kind": "plan", "files": len(todo), "bytes": sum(size for _, _, size in todo)})
     finished = 0

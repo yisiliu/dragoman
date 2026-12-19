@@ -80,6 +80,14 @@ dragoman file talk.m4a --direction zh --out talk.interp.wav [--layout stereo|dua
 - 时间轴：每句译文从原句起点开始；放不下时用 ffmpeg atempo 提速（上限 `--max-speed`），仍放不下才顺延后句，永不重叠。原句按 ASR partial 出现时刻定时，超过 8s 的句子按逗号切、不足 3s 的碎片并回邻句。
 - 用 `profile("offline", direction)`：ASR 是 R2T2（GPU，更准），翻译整句带前一句上下文。75s 文件约 1 分钟。
 
+## 2c. 网页界面和安装脚本
+
+- `dragoman app`（`src/dragoman/webapp.py`）：`127.0.0.1:8780` 上的一个长驻服务，发页面（`web/app.html` + `web/js/`）、`WS /control`（状态和下载进度；命令 install / quit）、`WS /live`（和 `serve` 同一个协议，一次一个会话）、`GET /id`。它用自己的翻译 server（8790，`cli.app_env`），模型下载是子进程 `dragoman setup --json`。页面不碰 DOM 的判断在 `web/js/app-logic.js`，单测 `node --test extension/test/*.test.js`；`web/js/` 里另外三个文件是 `extension/` 的副本，`tests/test_web_js.py` 守着两份一致。
+- 看页面的各种样子不用起服务后面的模型：`http://127.0.0.1:8780/?demo=setup|installing|failed|main|gone`（`main` 再加 `&live=1` 是同传中）。
+- `install.sh`（仓库根目录）：测试时用 `DRAGOMAN_HOME`、`DRAGOMAN_APPS`、`DRAGOMAN_ENGINE=file://…/engine.json`、`DRAGOMAN_UV=<本机的 uv>`、`DRAGOMAN_NO_OPEN=1` 把它关在一个临时目录里，例：
+  `env -i HOME=<空目录> PATH=/usr/bin:/bin DRAGOMAN_HOME=… DRAGOMAN_APPS=… DRAGOMAN_ENGINE=file://… DRAGOMAN_UV=$(which uv) DRAGOMAN_NO_OPEN=1 sh install.sh`
+- 发布引擎 = 往 GitHub Release 的固定标签 `engine` 放三个文件：`uv build --wheel --out-dir <目录>`、`uv pip compile pyproject.toml --generate-hashes --python-version 3.12 -o <目录>/requirements.lock`（不要加 `--python-platform`：它按 macOS 12 解析，而 mlx 的 wheel 要 14 以上）、`engine.json`（`version`、`wheel`、`wheel_sha256`、`lock`、`lock_sha256`）。`uv build` 会在仓库里留下 `build/`（已忽略）。
+
 ## 3. 用任意音频做 demo
 
 ```bash
@@ -105,6 +113,8 @@ $PY demo_site.py serve     # http://127.0.0.1:8765 （python -m http.server 不�
 | 端到端（含 TTS）延迟、积压 | `$PY bench.py fixtures/en_declaration.wav --direction en`（zh 用 `fixtures/zh_talk.wav`）| ~2 分钟 |
 | 策略的延迟/质量（对标公开数字的 LAAL）| `$PY simbench.py run --direction en --policy la --asr nemotron-560ms --mt-url http://127.0.0.1:8090 --mt-style hymt` | 1–5 分钟 |
 | 译文质量评审分 | `$PY judge.py bench-data/runs/<run>.json` | ~4 秒/句，有缓存 |
+| 网页界面整条链路通不通 | `caffeinate -d $PY app_e2e.py`（无头 Chrome + 假麦克风放录音，对同一个服务连开 3 个会话；每次要 ≥3 句、≥10 段译音。**屏幕必须亮着**）| ~4 分钟 |
+| 音量 / 噪声 / 混响让识别掉多少 | `$PY prebench.py en`（`zh` 同理；`--only pink,reverb` 挑条件，`--pre norm` 先拉电平，`--pre gtcrn` 先过降噪模型（放在 `bench-data/pre/gtcrn/gtcrn_simple.onnx`，来自 k2-fsa/sherpa-onnx 的 `speech-enhancement-models` Release）；浏览器自带处理的三档对比 `caffeinate -d $PY browser_pre.py en`，约 4 分钟；结果在 `bench-data/pre/results.json`）| 每个条件 en ~1 分钟、zh ~20 秒 |
 | 克隆音色稳不稳 | `$PY tts_bench.py --target zh [--ref x.wav --ref-text "…"] [--ref-max-tempo 1.5] [--tempo 1.3]` | ~4 分钟 |
 | 术语表有没有用 | `$PY termbench.py prep --set en_acl`（或 `zh_realsi`；数据放 `bench-data/acl6060/`、`bench-data/realsi/`）→ `simbench.py record/run --stem en_acl [--glossary bench-data/en_acl.terms.tsv]` → `$PY termbench.py score --set en_acl --trace … --run …` | 每组 ~5 分钟 |
 
@@ -195,6 +205,8 @@ Python 环境：3.12，版本钉在 `pyproject.toml`（sherpa-onnx 2.0.3、mlx-a
 | 启动后一直 `⚠ 麦克风近乎静音` | 系统设置 → 声音 → 输入，检查设备和音量；仍不行 `sudo killall coreaudiod` |
 | 系统在翻译它自己说的话 | 没戴耳机。`--aec` 是实验性的回声消除（`src/dragoman/aec.py`，只在仿真里验证过）|
 | `port 8090 is taken by a server running …` | 8090 上是别的模型。`mt_server.ensure` 不再默默复用它；停掉它或设 `DRAGOMAN_MT_PORT` |
+| `app_e2e.py` 每次都是 0 句、`microphone: 0 chunks` | 屏幕睡着了：macOS 在 DarkWake 下不跑任何音频流，页面的音频时钟不走（2026-12-19 实测：浏览器外直接开输入/输出流 2 秒也是 0 帧）。唤醒后用 `caffeinate -d` 跑 |
+| 网页点"开始"被拒，说已有会话 | 另一个标签页正在同传；`dragoman app` 一次只开一个会话 |
 | `llama-server did not start` | 看 `/tmp/dragoman-mt.log`（换了端口则是 `/tmp/dragoman-mt-<端口>.log`）。`unknown model architecture: 'hy_v3'` = 用到了旧版 llama.cpp，确认 `tools/llama-b11064/` 在 |
 | 译文每个短语说两遍 | llama-server 版本行为差异（新版会回显预填前缀）。`mt_client.join_prefill` 已兼容；若复现，先看是否换了 llama.cpp 版本 |
 | 延迟数字突然差很多 | 在用电池，或 GPU 被别的应用占着。看 `policy-only`，插电重跑 |

@@ -59,7 +59,7 @@ def session_params(path, defaults):
     return params, None
 
 
-async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voices, clone_lang=None):
+async def session(ws, direction, layout, clone_audio, clone_text, glossary, voices, clone_lang=None):
     import websockets
     loop = asyncio.get_running_loop()
     texts = asyncio.Queue()
@@ -70,7 +70,13 @@ async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voi
     ready = asyncio.Event()
 
     async def pump_out():
-        await starting
+        try:
+            await starting
+        except Exception as e:   # no translation server, a model that does not load: say so and hang up,
+            #                      or the client waits for a "ready" that never comes with its microphone on
+            await ws.send(json.dumps({"kind": "error", "text": str(e)}, ensure_ascii=False))
+            await ws.close(1011, "the session could not start")
+            return
         ready.set()
         await ws.send(json.dumps({"kind": "ready"}))
         t = loop.time()
@@ -96,6 +102,7 @@ async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voi
             pass
 
     changing = None
+    drain = False   # only a client that said EOS is still there to hear the rest
     out_task = asyncio.create_task(pump_out())
     try:
         async for msg in ws:
@@ -104,10 +111,14 @@ async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voi
             if li.error:
                 break
             if isinstance(msg, bytes):
-                li.feed(np.frombuffer(msg, dtype="<i2").astype(np.float32) / 32768.0)
+                try:
+                    li.feed(np.frombuffer(msg, dtype="<i2").astype(np.float32) / 32768.0)
+                except RuntimeError:   # the recognizer died; li.error is set and its text is queued
+                    break
                 continue
             what, arg = control(msg)
             if what == "eos":
+                drain = True
                 break
             if what == "cancel":
                 li.cancel()
@@ -118,18 +129,30 @@ async def _session(ws, direction, layout, clone_audio, clone_text, glossary, voi
             else:
                 await ws.send(json.dumps({"kind": "error", "text": t(f"不认识的指令：{arg}", f"unknown command: {arg}")},
                                          ensure_ascii=False))
-        await starting
         if changing:
             await changing
-        await asyncio.to_thread(li.close, True)   # draining takes seconds: other sessions go on meanwhile
-        while li.backlog() > 0.05:
-            await asyncio.sleep(0.1)
-        await asyncio.sleep(0.3)
     except websockets.ConnectionClosed:
-        await starting
-        await asyncio.to_thread(li.close, False)
-    finally:
-        out_task.cancel()
+        drain = False
+    finally:   # every way out unloads the session's models, also an exception
+        started = not isinstance((await asyncio.gather(starting, return_exceptions=True))[0], BaseException)
+        if started:
+            # a client that just closed (a page's Stop, a closed tab) used to be drained like one that
+            # said EOS: nothing read the queue any more, and the session waited for it to empty for
+            # ever with its models loaded
+            drain = drain and not li.error
+            await asyncio.to_thread(li.close, drain)   # draining takes seconds: other sessions go on meanwhile
+            while drain and li.backlog() > 0.05 and not out_task.done():
+                await asyncio.sleep(0.1)
+            if drain:
+                await asyncio.sleep(0.3)
+            out_task.cancel()
+            try:
+                while not texts.empty():   # what was not sent yet, such as why the recognizer died
+                    await ws.send(json.dumps(texts.get_nowait(), ensure_ascii=False))
+            except websockets.ConnectionClosed:
+                pass
+        else:
+            await asyncio.gather(out_task, return_exceptions=True)   # it is telling the client why
 
 
 def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glossary=None, voices=None,
@@ -142,7 +165,7 @@ def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glos
             await ws.send(json.dumps({"kind": "error", "text": err}))
             await ws.close(1008, err[:120])
             return
-        await _session(ws, p["direction"], p["layout"], clone_audio, clone_text, glossary, p["voices"], clone_lang)
+        await session(ws, p["direction"], p["layout"], clone_audio, clone_text, glossary, p["voices"], clone_lang)
 
     async def main():
         async with websockets.serve(handler, host, port, max_size=None) as server:

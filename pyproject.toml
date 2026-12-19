@@ -48,4 +48,4 @@ dragoman = "dragoman.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-dragoman = ["assets/*", "assets/voices/*", "web/*"]
+dragoman = ["assets/*", "assets/voices/*", "web/*", "web/js/*"]
