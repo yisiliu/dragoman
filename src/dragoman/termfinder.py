@@ -7,9 +7,11 @@ side of materials.py (a child reads the files) and extract.py (the person's mode
     <- {"kind": "progress", "stage": "read", "file": name}
     <- {"kind": "progress", "stage": "ask", "done": n, "total": m}
     <- {"kind": "candidates", "terms": extract.gather(), "notes": [{"name", "why"}], "cut", "failed"}
-    -> {"do": "cancel"} at any time after the files; closing the socket is the same
+    -> {"do": "cancel"} at any time; closing the socket is the same. The question the model is
+       thinking about is taken back, so the slot is free at once
     <- {"kind": "refused", "do": "extract", "code", "detail"} instead, with code "what" (not a
-       request), "big", "no-model", "upload", "read", "unreachable", "cancelled"
+       request), "many" (files), "big", "no-model", "upload", "read", "unreachable", "cancelled"
+    Any other message meanwhile (the page saving the glossary) is answered as it always is.
 
 The uploads live in a private temporary folder for as long as this runs and are never served.
 Nothing here keeps a term: the page shows the candidates and a person accepts them.
@@ -40,8 +42,10 @@ class Refuse(Exception):
 def plan(msg):
     """-> (files, text) of a request, or Refuse."""
     files, text = msg.get("files") or [], msg.get("text") or ""
-    if not isinstance(files, list) or not isinstance(text, str) or len(files) > MOST_FILES or not (files or text.strip()):
+    if not isinstance(files, list) or not isinstance(text, str) or not (files or text.strip()):
         raise Refuse("what")
+    if len(files) > MOST_FILES:
+        raise Refuse("many", str(MOST_FILES))
     for f in files:
         if not isinstance(f, dict) or not isinstance(f.get("name"), str) or not f["name"].strip() or len(f["name"]) > 255 \
                 or not isinstance(f.get("size"), int) or isinstance(f["size"], bool) or f["size"] <= 0:
@@ -51,7 +55,14 @@ def plan(msg):
     return files, text
 
 
-async def _receive(ws, send, files, text, folder):
+def _cancels(raw):
+    try:
+        return json.loads(raw).get("do") == "cancel"
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+async def _receive(ws, send, files, text, folder, other):
     names = []
     for i, f in enumerate(files):
         await send(kind="go", file=i)
@@ -59,7 +70,12 @@ async def _receive(ws, send, files, text, folder):
         with open(os.path.join(folder, str(i)), "wb") as out:
             while got < f["size"]:
                 chunk = await asyncio.wait_for(ws.recv(), STALL)
-                if not isinstance(chunk, bytes) or not chunk or got + len(chunk) > f["size"]:
+                if isinstance(chunk, str):   # not the file: the page stopping it, or doing something else meanwhile
+                    if _cancels(chunk):
+                        raise Refuse("cancelled")
+                    await other(chunk)
+                    continue
+                if not chunk or got + len(chunk) > f["size"]:
                     raise Refuse("upload")
                 await asyncio.to_thread(out.write, chunk)
                 got += len(chunk)
@@ -98,8 +114,9 @@ async def _read(folder, send, hold):
     return last
 
 
-async def find(ws, msg, cfg, ask=None):
-    """Serve one request on `ws`. cfg: extract.settings.read(). Sends its last message itself."""
+async def find(ws, msg, cfg, ask=None, other=None):
+    """Serve one request on `ws`. cfg: extract.settings.read(). Sends its last message itself.
+    other(raw): what to do with a message that is not about this request."""
     import websockets
     loop = asyncio.get_running_loop()
 
@@ -107,6 +124,9 @@ async def find(ws, msg, cfg, ask=None):
         try:
             await ws.send(json.dumps(m, ensure_ascii=False))
         except websockets.ConnectionClosed:
+            pass
+    if other is None:
+        async def other(raw):
             pass
     hold = dict(proc=None, stop=asyncio.Event())
     stopped = [False]   # read from the thread that asks the model
@@ -117,9 +137,11 @@ async def find(ws, msg, cfg, ask=None):
             raise Refuse("no-model")
         folder = await asyncio.to_thread(tempfile.mkdtemp, prefix="dragoman-materials-")
         try:
-            await _receive(ws, send, files, text, folder)
+            await _receive(ws, send, files, text, folder, other)
         except (TimeoutError, OSError) as e:
             raise Refuse("upload", str(e)) from None
+
+        asker = ask or extract.ask_at(cfg["llm_url"], cfg.get("llm_model", ""))
 
         async def work():
             read = await _read(folder, send, hold)
@@ -130,8 +152,8 @@ async def find(ws, msg, cfg, ask=None):
             def progress(done, total):
                 loop.call_soon_threadsafe(asyncio.ensure_future, send(kind="progress", stage="ask", done=done, total=total))
             try:
-                terms, failed = await asyncio.to_thread(extract.run, docs, ask or extract.ask_at(cfg["llm_url"], cfg.get("llm_model", "")),
-                                                        progress, lambda: stopped[0])
+                terms, failed = await asyncio.to_thread(extract.run, docs, asker, progress, lambda: stopped[0],
+                                                        again=getattr(asker, "again", None))
             except extract.Cancelled:
                 raise Refuse("cancelled") from None
             except extract.Unreachable as e:
@@ -148,17 +170,20 @@ async def find(ws, msg, cfg, ask=None):
                 heard.cancel()
                 break
             try:
-                cancel = json.loads(heard.result()).get("do") == "cancel"
+                raw = heard.result()
+                cancel = _cancels(raw)
             except websockets.ConnectionClosed:
-                cancel = True
-            except (ValueError, TypeError, AttributeError):
-                cancel = False
+                raw, cancel = None, True
             if cancel:
                 stopped[0] = True
                 hold["stop"].set()
                 if hold["proc"] and hold["proc"].returncode is None:
                     hold["proc"].terminate()
+                if hasattr(asker, "close"):
+                    asker.close()   # the model may be minutes from its answer: nobody waits for it
                 break
+            if isinstance(raw, str):
+                await other(raw)
         await send(**await job)
     except Refuse as e:
         await send(kind="refused", do="extract", code=e.code, detail=e.detail)

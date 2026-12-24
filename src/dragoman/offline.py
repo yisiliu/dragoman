@@ -115,8 +115,9 @@ def synthesize_all(translations, synth, progress=None, log=print):
         speech.append(audio)
         heard += len(audio)
         if (i + 1) % 50 == 0 and heard:
-            # the voice has run at half its speed for minutes at a time with nothing in this process changing
-            # (2026-12-24, cause not found): the log says when
+            # the voice runs at half its speed for as long as another process works on the GPU (an embedding
+            # model in LM Studio, 2026-12-25: 0.31 -> 0.54, our own CPU time unchanged): the log says when,
+            # bench/gpuwho.py says who
             log(f"      {i + 1} sentences; the last 50 took {(time.perf_counter() - t0) / (heard / SR_OUT):.2f} s per second of speech")
             t0, heard = time.perf_counter(), 0
         if progress:

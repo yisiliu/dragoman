@@ -254,6 +254,129 @@ class ServerTest(unittest.TestCase):
         import tempfile
         self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), "dragoman-materials-*")), [])   # the uploads are gone
 
+    def test_1_term_finding_as_an_independent_review_left_it(self):
+        """Stopped at once, other messages answered meanwhile, a server that is no model said as that."""
+        import http.server
+        import socket
+        import threading
+        import time
+
+        class Model(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                text = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["messages"][-1]["content"]
+                time.sleep(8 if "HANG" in text else 1.5 if "SLOW" in text else 0)
+                answer = json.dumps({"choices": [{"message": {"content": '[{"term": "KinyaBERT", "translation": ""}]'}}]}).encode()
+                try:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(answer)))
+                    self.end_headers()
+                    self.wfile.write(answer)
+                except OSError:
+                    pass
+
+            def log_message(self, *a):
+                pass
+        llm = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=llm.serve_forever, daemon=True).start()
+        self.addCleanup(llm.shutdown)
+        self.addCleanup(llm.server_close)
+        other = socket.socket()   # something on a port that is not an HTTP server
+        other.bind(("127.0.0.1", 0))
+        other.listen(4)
+        self.addCleanup(other.close)
+
+        def ssh():
+            while True:
+                try:
+                    conn, _ = other.accept()
+                except OSError:
+                    return
+                conn.recv(65536)
+                conn.sendall(b"SSH-2.0-OpenSSH_9.6\r\n")
+                conn.close()
+        threading.Thread(target=ssh, daemon=True).start()
+
+        async def until(ws, *kinds):
+            seen = []
+            while True:
+                m = json.loads(await asyncio.wait_for(ws.recv(), 20))
+                seen.append(m)
+                if m["kind"] in kinds + ("refused",) and m.get("do", "extract") == "extract":
+                    return m, seen
+
+        async def go():
+            out = {}
+            async with self.ws("/glossary", self.origin) as ws:
+                await ws.send(json.dumps({"do": "settings", "llm_url": f"http://127.0.0.1:{llm.server_address[1]}"}))
+                await ws.recv()
+                # stopped while the model thinks: said at once, and the slot is free at once
+                await ws.send(json.dumps({"do": "extract", "text": "HANG KinyaBERT"}))
+                await asyncio.sleep(0.7)
+                t0 = time.monotonic()
+                await ws.send(json.dumps({"do": "cancel"}))
+                out["cancelled"] = (await until(ws, "candidates"))[0]
+                out["cancel took"] = time.monotonic() - t0
+                await ws.send(json.dumps({"do": "extract", "text": "KinyaBERT"}))
+                out["right after"], _ = await until(ws, "candidates")
+                # saving the glossary while terms are looked for
+                await ws.send(json.dumps({"do": "extract", "text": "SLOW KinyaBERT"}))
+                await asyncio.sleep(0.4)
+                await ws.send(json.dumps({"do": "put", "name": "meanwhile", "terms": [{"en": "BPE", "zh": ""}]}))
+                found, said = await until(ws, "candidates")
+                out["meanwhile"] = [m["kind"] for m in said]
+                out["asked first"] = next(m for m in said if m.get("stage") == "ask")
+                out["found"] = found["kind"]
+                await ws.send(json.dumps({"do": "list"}))
+                out["kept"] = [g["name"] for g in json.loads(await ws.recv())["glossaries"]]
+                # stopped while the file is on its way, the next piece already sent
+                await ws.send(json.dumps({"do": "extract", "files": [{"name": "a.txt", "size": 3 << 20}]}))
+                self.assertEqual(json.loads(await ws.recv())["kind"], "go")
+                await ws.send(b"x" * (1 << 20))
+                await ws.send(json.dumps({"do": "cancel"}))
+                await ws.send(b"x" * (1 << 20))
+                out["upload stopped"], _ = await until(ws, "candidates")
+                await ws.send(json.dumps({"do": "list"}))
+                out["then"] = json.loads(await asyncio.wait_for(ws.recv(), 5))["kind"]   # the stray piece got no answer of its own
+                await ws.send(json.dumps({"do": "extract", "files": [{"name": f"{i}.txt", "size": 1} for i in range(21)]}))
+                out["many"], _ = await until(ws, "candidates")
+                # the address is of something that is no model
+                await ws.send(json.dumps({"do": "settings", "llm_url": f"http://127.0.0.1:{other.getsockname()[1]}"}))
+                await ws.recv()
+                await ws.send(json.dumps({"do": "extract", "text": "KinyaBERT"}))
+                out["no model there"], _ = await until(ws, "candidates")
+                await ws.send(json.dumps({"do": "settings", "llm_url": "http://127.evil.example:9/v1"}))
+                out["outside"] = json.loads(await ws.recv())["outside"]
+                await ws.send(json.dumps({"do": "settings", "llm_url": f"http://127.0.0.1:{llm.server_address[1]}"}))
+                await ws.recv()
+            # the page goes away while the model thinks: the slot is not held for the model's sake
+            async with self.ws("/glossary", self.origin) as gone:
+                await gone.send(json.dumps({"do": "extract", "text": "HANG KinyaBERT"}))
+                await asyncio.sleep(0.7)
+            async with self.ws("/glossary", self.origin) as ws:
+                await asyncio.sleep(1.0)
+                await ws.send(json.dumps({"do": "extract", "text": "KinyaBERT"}))
+                out["after it left"], _ = await until(ws, "candidates")
+                await ws.send(json.dumps({"do": "list"}))
+                for g in json.loads(await ws.recv())["glossaries"]:
+                    await ws.send(json.dumps({"do": "delete", "id": g["id"]}))
+                    await ws.recv()
+                await ws.send(json.dumps({"do": "settings", "llm_url": ""}))
+                await ws.recv()
+            return out
+
+        out = asyncio.run(go())
+        self.assertEqual(out["cancelled"]["code"], "cancelled")
+        self.assertLess(out["cancel took"], 2)
+        self.assertEqual(out["right after"]["kind"], "candidates", out["right after"])
+        self.assertIn("saved", out["meanwhile"])
+        self.assertEqual((out["found"], out["kept"]), ("candidates", ["meanwhile"]))
+        self.assertEqual((out["asked first"]["done"], out["asked first"]["total"]), (0, 1))
+        self.assertEqual((out["upload stopped"]["code"], out["then"]), ("cancelled", "list"))
+        self.assertEqual(out["many"]["code"], "many")
+        self.assertEqual((out["no model there"]["kind"], out["no model there"].get("code")), ("refused", "unreachable"))
+        self.assertEqual(out["outside"], "127.evil.example")
+        self.assertEqual(out["after it left"]["kind"], "candidates", out["after it left"])
+
     def test_1_a_finished_job_is_listed_and_what_an_upload_left_is_gone(self):
         async def go():
             async with self.ws("/control", self.origin) as ws:

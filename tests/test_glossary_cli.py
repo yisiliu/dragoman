@@ -77,6 +77,25 @@ class GlossaryCommandTest(unittest.TestCase):
             self.assertEqual(glossaries.read(self.root, gid)["terms"][-1], {"en": "BPE", "zh": "字节对编码"})
             self.assertEqual(len(glossaries.read(self.root, gid)["terms"]), 3)   # what was there is not doubled
 
+    def test_importing_into_a_glossary_fills_it_in_and_stops_when_it_is_full(self):
+        from unittest import mock
+
+        from dragoman import extract
+        words = [f"Term{i:03d}" for i in range(glossaries.MOST + 5)]
+        paper = os.path.join(self.tmp.name, "paper.txt")
+        with open(paper, "w", encoding="utf-8") as f:
+            f.write("BPE (字节对编码) is used. " + " ".join(f"{w} {w}" if i < 3 else w for i, w in enumerate(words)))
+        answers = iter([json.dumps([{"term": "BPE", "translation": "字节对编码"}])] +
+                       [json.dumps([{"term": w, "translation": ""} for w in words[i:i + 30]]) for i in range(0, len(words), 30)])
+        gid, _ = glossaries.save(self.root, "ACL", [{"en": "BPE", "zh": ""}, {"en": "Kept", "zh": "留着"}])
+        with mock.patch.object(extract, "ask_at", lambda url, model, timeout=180: lambda text: next(answers, "[]")), \
+                mock.patch.object(extract, "chunks", lambda docs, size=3000: [("paper.txt", "x")] * 8):
+            self.run_it("import", paper, "--id", gid, "--llm-url", "http://127.0.0.1:9")
+        terms = glossaries.read(self.root, gid)["terms"]
+        self.assertEqual(terms[:2], [{"en": "BPE", "zh": "字节对编码"}, {"en": "Kept", "zh": "留着"}])   # filled in, not doubled
+        self.assertEqual(len(terms), glossaries.MOST)   # full, and saved all the same
+        self.assertEqual([row["en"] for row in terms[2:5]], words[:3])   # the most mentioned went in first
+
     def test_what_cannot_be_done_ends_with_words(self):
         for argv, stdin in ((("show", "ab" * 16), ""), (("delete", "nonsense"), ""), (("put", "--name", "x"), "[{"),
                             (("put", "--name", " "), "[]"), (("put", "--name", "x", "--id", "ab" * 16), "[]")):

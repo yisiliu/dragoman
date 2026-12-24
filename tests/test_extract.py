@@ -118,7 +118,7 @@ class RunTest(unittest.TestCase):
             return json.dumps([{"en": w, "zh": ""} for w in ("KinyaBERT", "BPE", "Hallucinated") if w in text or w == "Hallucinated"])
         found, failed = extract.run(self.DOCS, ask, progress=lambda done, total: told.append((done, total)), size=120)
         self.assertEqual(len(asked), 3)
-        self.assertEqual(told, [(1, 3), (2, 3), (3, 3)])
+        self.assertEqual(told, [(0, 3), (1, 3), (2, 3), (3, 3)])   # the total is known before the first answer
         self.assertEqual(([c["en"] for c in found], failed), (["KinyaBERT", "BPE"], 0))
 
     def test_a_piece_the_model_fails_on_is_counted_and_the_rest_goes_on_but_a_dead_endpoint_stops_it(self):
@@ -173,6 +173,173 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(body["messages"][-1], {"role": "user", "content": "some text"})
         self.assertIn("JSON", body["messages"][0]["content"])
         self.assertEqual(extract.request("", "x")["model"], "default")
+
+
+class ReviewTest(unittest.TestCase):
+    """What an independent review of the extraction found (2026-12-24)."""
+    DOCS = [{"name": "a.txt", "text": "KinyaBERT and BPE.\n深度学习在清华大学。\nTell us about it."}]
+
+    def test_a_list_cut_off_by_the_token_limit_keeps_what_it_had(self):
+        cut = '[{"term": "KinyaBERT", "translation": ""}, {"term": "BPE", "translation": "字节对编码"}, {"term": "Kin'
+        self.assertEqual(parse(cut), [("KinyaBERT", ""), ("BPE", "字节对编码")])
+        self.assertEqual(parse('```json\n[\n  {"term": "BPE", "translation": ""},\n  {"term"'), [("BPE", "")])
+
+    def test_an_answer_that_is_no_list_is_a_piece_that_failed(self):
+        docs = [{"name": "a.txt", "text": "KinyaBERT is here.\n\n" + "filler " * 30 + "\n\nBPE is used."}]
+        replies = iter(['[{"term": "KinyaBERT", "translation": ""}]', None, "I cannot help with that."])
+        found, failed = extract.run(docs, lambda text: next(replies), size=120)
+        self.assertEqual(([c["en"] for c in found], failed), (["KinyaBERT"], 2))
+        self.assertEqual(extract.run(docs, lambda text: "[]", size=120), ([], 0))   # an empty list is an answer
+
+    def test_stopped_while_the_only_piece_was_asked_is_stopped_not_unreachable(self):
+        stopped = []
+
+        def ask(text):
+            stopped.append(1)
+            raise OSError("closed")
+        with self.assertRaises(extract.Cancelled):
+            extract.run(self.DOCS, ask, cancelled=lambda: bool(stopped))
+
+    def test_chinese_in_both_columns_keeps_the_form_the_text_has(self):
+        found = gather([("深度学习", "深度學習"), ("清华大学", "清华")], self.DOCS)
+        self.assertEqual(sorted((c["en"], c["zh"]) for c in found), [("", "深度学习"), ("", "清华大学")])
+
+    def test_an_acronym_is_not_found_in_an_everyday_word(self):
+        self.assertEqual(gather([("US", "美国")], self.DOCS), [])
+        self.assertEqual(occurs("US", "the US and us"), 1)
+        self.assertEqual(occurs("bpe", "BPE and Bpe"), 2)   # only capitals are held to their case
+
+    def test_only_this_computer_is_this_computer(self):
+        for url in ("http://127.evil.com:9/", "http://127.0.0.1.evil.com/v1", "http://localhost.evil.com"):
+            self.assertEqual(extract.outside(url), url.split("/")[2].split(":")[0], url)
+        for url in ("http://127.0.0.1:8089", "http://127.8.9.1", "http://localhost:1", "http://[::1]:8089", "http://LOCALHOST/v1"):
+            self.assertIsNone(extract.outside(url), url)
+
+    def test_an_address_is_a_plain_one(self):
+        path = os.path.join(tempfile.mkdtemp(), "settings.json")
+        for bad in ("http://user:pw@10.0.0.1/v1", "http://10.0.0.1/admin/delete?x=", "http://10.0.0.1/admin#", "http://10.0.0.1:99999/v1"):
+            with self.assertRaises(ValueError, msg=bad):
+                settings.write(path, llm_url=bad)
+        self.assertEqual(settings.write(path, llm_url="http://10.0.0.1:8089/v1")["llm_url"], "http://10.0.0.1:8089/v1")
+
+
+class AskTest(unittest.TestCase):
+    """ask_at() against something on a local port that is not the server hoped for."""
+
+    def serve(self, answer):
+        import socket
+        import threading
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(4)
+        self.addCleanup(srv.close)
+
+        def loop():
+            while True:
+                try:
+                    conn, _ = srv.accept()
+                except OSError:
+                    return
+                threading.Thread(target=answer, args=(conn,), daemon=True).start()
+        threading.Thread(target=loop, daemon=True).start()
+        return f"http://127.0.0.1:{srv.getsockname()[1]}"
+
+    @staticmethod
+    def http(conn, body, status="200 OK", headers=""):
+        conn.recv(65536)
+        conn.sendall(f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\n{headers}Connection: close\r\n\r\n".encode() + body)
+        conn.close()
+
+    def test_a_server_that_answers(self):
+        body = json.dumps({"choices": [{"message": {"content": "[]"}}]}).encode()
+        self.assertEqual(extract.ask_at(self.serve(lambda c: self.http(c, body)), "m")("text"), "[]")
+
+    def test_what_is_not_an_answer_is_an_error_run_counts(self):
+        thinking = json.dumps({"choices": [{"message": {"content": None}}]}).encode()
+        cases = {"not http": lambda c: (c.recv(65536), c.sendall(b"SSH-2.0-OpenSSH_9.6\r\n"), c.close()),
+                 "cut short": lambda c: (c.recv(65536), c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{"), c.close()),
+                 "an error": lambda c: self.http(c, b"no", "500 Internal Server Error"),
+                 "sent elsewhere": lambda c: self.http(c, b"", "302 Found", "Location: http://127.0.0.1:9/\r\n"),
+                 "not json": lambda c: self.http(c, b"<html>"),
+                 "only thought": lambda c: self.http(c, thinking),
+                 "endless": lambda c: self.http(c, b"x" * (extract.MOST_REPLY + 10))}
+        for name, answer in cases.items():
+            with self.assertRaises((OSError, ValueError), msg=name):
+                extract.ask_at(self.serve(answer), "m", timeout=5)("text")
+
+    def test_a_question_can_be_taken_back_while_the_model_thinks(self):
+        import threading
+        import time
+        ask = extract.ask_at(self.serve(lambda c: (c.recv(65536), time.sleep(20))), "m", timeout=30)
+        threading.Timer(0.3, ask.close).start()
+        t0 = time.monotonic()
+        with self.assertRaises(OSError):
+            ask("text")
+        self.assertLess(time.monotonic() - t0, 3)
+
+    def test_a_server_that_drips_is_not_waited_on_for_ever(self):
+        import time
+
+        def drip(conn):
+            conn.recv(65536)
+            conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 5000\r\n\r\n")
+            try:
+                for _ in range(100):
+                    conn.sendall(b"x")
+                    time.sleep(0.2)
+            except OSError:
+                pass
+        t0 = time.monotonic()
+        with self.assertRaises(OSError):
+            extract.ask_at(self.serve(drip), "m", timeout=1)("text")
+        self.assertLess(time.monotonic() - t0, 4)
+
+
+class SecondAskTest(unittest.TestCase):
+    """A Chinese name the model listed without its English is asked about once more, by itself."""
+    DOCS = [{"name": "a.txt", "text": "马奎尔和德布劳内上场，拜利替补。BPE 也在。De Bruyne scored. 清华大学。Tsinghua is here."}]
+    FIRST = json.dumps([{"term": t, "translation": ""} for t in ("马奎尔", "德布劳内", "拜利", "BPE", "清华大学", "Tsinghua")])
+
+    def test_the_english_it_gives_is_the_models_own_unless_the_materials_have_it(self):
+        asked = []
+
+        def again(text):
+            asked.append(text)
+            return json.dumps([{"term": "马奎尔", "translation": "Harry Maguire"}, {"term": "德布劳内", "translation": "De Bruyne"},
+                               {"term": "拜利", "translation": ""}, {"term": "清华大学", "translation": "Tsinghua"}, {"term": "没问过", "translation": "Nobody"}])
+        found, failed = extract.run(self.DOCS, lambda text: self.FIRST, again=again)
+        by = {c["zh"] or c["en"]: (c["en"], c.get("guess"), c["seen"]) for c in found}
+        self.assertEqual(by["马奎尔"], ("", "Harry Maguire", ["zh"]))        # the model's word: a suggestion beside the term
+        self.assertEqual(by["德布劳内"], ("De Bruyne", None, ["en", "zh"]))   # the materials say it too: it is the term's English
+        self.assertEqual(by["拜利"], ("", None, ["zh"]))                     # it did not know: left as it was
+        self.assertEqual(by["BPE"], ("BPE", None, ["en"]))                   # not asked about: it is not Chinese
+        self.assertEqual(by["清华大学"], ("", None, ["zh"]))                  # "Tsinghua" is a candidate already: not said twice
+        self.assertNotIn("没问过", by)
+        self.assertEqual(failed, 0)
+        self.assertEqual(len(asked), 1)
+        self.assertIn("马奎尔 | ", asked[0])
+        self.assertNotIn("BPE |", asked[0])
+        self.assertTrue(extract.from_materials(next(c for c in found if c["zh"] == "马奎尔")))   # the Chinese alone still is
+
+    def test_what_it_gives_must_be_a_side_of_a_term(self):
+        bad = json.dumps([{"term": "马奎尔", "translation": "马奎尔"}, {"term": "德布劳内", "translation": "x" * 81}, {"term": "拜利", "translation": "B"}])
+        found, _ = extract.run(self.DOCS, lambda text: self.FIRST, again=lambda text: bad)
+        self.assertEqual([(c["en"], c.get("guess")) for c in found if c["zh"] in ("马奎尔", "德布劳内", "拜利")], [("", None)] * 3)
+
+    def test_no_answer_the_second_time_loses_nothing_and_nothing_is_asked_without_need(self):
+        def dead(text):
+            raise OSError("gone")
+        found, failed = extract.run(self.DOCS, lambda text: self.FIRST, again=dead)
+        self.assertEqual((len(found), failed), (6, 0))
+        calls = []
+        docs = [{"name": "a.txt", "text": "BPE only."}]
+        extract.run(docs, lambda text: '[{"term": "BPE", "translation": ""}]', again=lambda text: calls.append(text) or "[]")
+        self.assertEqual(calls, [])
+
+    def test_symbols_are_not_terms(self):
+        docs = [{"name": "a.txt", "text": "Let q_1 and x_i be given; F1 and T5 and XLM-R are used."}]
+        found = gather([("q_1", ""), ("x_i", ""), ("F1", ""), ("T5", ""), ("XLM-R", "")], docs)
+        self.assertEqual(sorted(c["en"] for c in found), ["F1", "T5", "XLM-R"])
 
 
 if __name__ == "__main__":

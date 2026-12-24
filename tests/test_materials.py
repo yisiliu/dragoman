@@ -184,6 +184,60 @@ class LimitsTest(Base):
         self.assertEqual([n["why"] for n in notes], ["locked"])
 
 
+class ReviewTest(Base):
+    """What an independent review found (2026-12-24)."""
+
+    def test_entities_are_refused_wherever_and_however_they_are_declared(self):
+        body = f'<!DOCTYPE d [<!ENTITY a "aaaa">]><w:document {W}><w:body><w:p><w:r><w:t>&a;</w:t></w:r></w:p></w:body></w:document>'
+        late = '<?xml version="1.0"?><!--' + "x" * 5000 + "-->" + body
+        wide = ('<?xml version="1.0" encoding="UTF-16"?>' + body).encode("utf-16")
+        for name, xml in (("late.docx", late), ("wide.docx", wide)):
+            docs, notes, _ = self.read(self.put(name, self.only(xml)))
+            self.assertEqual((docs, notes), ([], [{"name": name, "why": "damaged"}]), name)
+
+    @staticmethod
+    def only(xml):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", xml)
+        return buf.getvalue()
+
+    def test_a_document_of_nothing_but_markup_is_not_held_in_memory(self):
+        import tracemalloc
+        xml = (f'<?xml version="1.0"?><w:document {W}><w:body>' + "<w:r/>" * 400_000 + "</w:body></w:document>").encode()
+        tracemalloc.start()
+        try:
+            self.assertEqual(materials._xml_text(xml, materials.W + "p", materials.W + "t"), "")
+            peak = tracemalloc.get_traced_memory()[1]
+        finally:
+            tracemalloc.stop()
+        self.assertLess(peak, 2 * len(xml))   # 2.4 MB of markup; as a tree it was many times that
+
+    def test_no_more_text_is_collected_than_will_be_read(self):
+        xml = (f'<?xml version="1.0"?><w:document {W}><w:body>' + "<w:p><w:r><w:t>word </w:t></w:r></w:p>" * 50_000 + "</w:body></w:document>").encode()
+        self.assertLess(len(materials._xml_text(xml, materials.W + "p", materials.W + "t", most=1000)), 1300)   # and the line ends
+
+    def test_a_word_documents_notes_headers_and_comments_are_read_too(self):
+        def part(root, text):
+            return f'<?xml version="1.0"?><w:{root} {W}><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:{root}>'
+        data = docx(["Body."], extra={"word/footnotes.xml": part("footnotes", "KinyaBERT"), "word/endnotes.xml": part("endnotes", "BETO"),
+                                      "word/comments.xml": part("comments", "Maguire"), "word/header1.xml": part("hdr", "Acme Corp"),
+                                      "word/footer2.xml": part("ftr", "Confidential"), "word/styles.xml": part("styles", "NOT TEXT")})
+        text = self.read(self.put("a.docx", data))[0][0]["text"]
+        for word in ("Body.", "KinyaBERT", "BETO", "Maguire", "Acme Corp", "Confidential"):
+            self.assertIn(word, text)
+        self.assertNotIn("NOT TEXT", text)
+        self.assertTrue(text.startswith("Body."))
+
+    def test_no_more_slides_than_files_out_of_an_archive(self):
+        docs, notes, _ = self.read(self.put("d.pptx", pptx([["one"], ["two"], ["three"]])), limits=Limits(members=2))
+        self.assertEqual((docs[0]["text"].split(), notes), (["one", "two"], [{"name": "d.pptx", "why": "many"}]))
+
+    def test_western_text_that_is_not_utf8_keeps_its_letters(self):
+        docs, _, _ = self.read(self.put("a.txt", "Café Müller, São Paulo".encode("cp1252")))
+        self.assertEqual(docs[0]["text"], "Café Müller, São Paulo")
+
+
 class ChildTest(Base):
     def test_the_child_reads_the_folder_it_is_given_and_answers_in_json_lines(self):
         os.mkdir(os.path.join(self.tmp.name, "up"))

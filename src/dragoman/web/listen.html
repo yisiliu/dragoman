@@ -68,6 +68,7 @@
   #level { display: flex; align-items: center; gap: 3px; height: 0.9rem; margin-bottom: 0.2rem; }
   #level i { width: 2px; height: 100%; border-radius: 1px; background: currentColor; transform: scaleY(0.14); transition: transform 0.09s linear; }
   #hint { font-family: var(--sans); font-size: 0.74rem; line-height: 1.45; color: var(--ink-3); margin: 0.7rem 0 0; text-align: center; }
+  #lang { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid var(--ink-3); padding: 0; margin-left: 0.6em; cursor: pointer; }
 
   @media (min-width: 52rem) and (min-height: 30rem) {   /* a laptop or a tablet on its side: the two texts side by side, as on the demo page */
     main { flex-direction: row; gap: clamp(1.5rem, 3vw, 2.5rem); }
@@ -144,7 +145,7 @@
     <button data-ch="source" data-t="chSource">听原声</button>
     <button data-ch="none" data-t="chNone">只看字幕</button>
   </div>
-  <p id="hint"><span data-t="hint">请戴耳机。</span><span id="lock" data-t="lock" hidden> 锁屏后声音可能中断，收听时请保持屏幕常亮。</span></p>
+  <p id="hint"><span data-t="hint">请戴耳机。</span><span id="lock" data-t="lock" hidden> 锁屏后声音可能中断，收听时请保持屏幕常亮。</span> <button id="lang"></button></p>
 </footer>
 <script>
 "use strict";
@@ -161,7 +162,11 @@ for (let i = 0; i < 256; i++) {
 }
 const $ = (id) => document.getElementById(id);
 // the page speaks the browser's language: Chinese, or English for everyone else
-const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
+// ...unless this listener chose the other one (the switch under the buttons), which this browser remembers
+let SAID = null;
+try { SAID = localStorage.getItem("lang"); } catch { }   // a private window may refuse
+const ZH = (SAID || navigator.language || "").toLowerCase().startsWith("zh");
+const T = ZH ? {
   title: "同声传译", interp: "译文", source: "原文", start: "开始收听", chInterp: "听译音", chSource: "听原声",
   chNone: "只看字幕", hint: "请戴耳机。", lock: " 锁屏后声音可能中断，收听时请保持屏幕常亮。",
   idle: "未连接", connecting: "连接中…", down: "已断开，正在重连…", denied: "口令不对：请用主持人给的完整网址打开",
@@ -176,7 +181,12 @@ const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
   waiting: "Waiting for the speaker.", size: "Text size", latest: "Latest ↓", resume: "Tap to resume sound",
   both: "Show the original", smaller: "Smaller text", bigger: "Larger text", full: "Full screen",
 };
-document.documentElement.lang = T.title === "同声传译" ? "zh-CN" : "en";
+document.documentElement.lang = ZH ? "zh-CN" : "en";
+{
+  const other = document.getElementById("lang");
+  other.textContent = ZH ? "English" : "中文"; other.lang = ZH ? "en" : "zh-CN";
+  other.onclick = () => { try { localStorage.setItem("lang", ZH ? "en" : "zh"); } catch { } location.reload(); };
+}
 for (const el of document.querySelectorAll("[data-t]")) el.textContent = T[el.dataset.t];
 for (const el of document.querySelectorAll("[data-ta]")) el.setAttribute("aria-label", T[el.dataset.ta]);
 const QUERY = new URLSearchParams(location.search);

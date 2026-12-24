@@ -136,20 +136,20 @@ def run(args):
         docs, notes, _ = read_all(files)
         took = []
 
-        def ask(text):
+        def ask(text, how=ask0):
             t0 = time.time()
             try:
-                return ask0(text)
+                return how(text)
             finally:
                 took.append(time.time() - t0)
-        found, failed = extract.run(docs, ask)
+        found, failed = extract.run(docs, ask, again=None if args.no_second else lambda lines: ask(lines, ask0.again))
         side = t["lang"]
         got = {extract.tidy(c[side]).lower() for c in found if c[side]}
         present = [k for k, n in mentions(t["terms"], docs[:1]).items() if n]
         hit = [k for k in present if extract.tidy(k).lower() in got]
         rows.append(dict(id=t["id"], set=t["set"], requests=len(took), failed=failed, seconds=round(sum(took), 1), candidates=len(found),
                          everyday=sum(1 for c in found if c["en"] and everyday(c["en"])), safe=sum(1 for c in found if extract.from_materials(c)),
-                         translated=sum(1 for c in found if c["en"] and c["zh"]), names=sum(1 for c in found if c["en"] and c["en"] != c["zh"] and c["zh"]), ref=len(present), hit=len(hit),
+                         translated=sum(1 for c in found if c["en"] and c["zh"]), guessed=sum(1 for c in found if c.get("guess")), names=sum(1 for c in found if c["en"] and c["en"] != c["zh"] and c["zh"]), ref=len(present), hit=len(hit),
                          missed=[k for k in present if k not in hit], found=found))
         r = rows[-1]
         print(f"{r['id']:20} req {r['requests']:2} fail {r['failed']} {r['seconds']:6.1f}s  cand {r['candidates']:3}  everyday {r['everyday']:2}  "
@@ -160,7 +160,7 @@ def run(args):
         rs = [r for r in rows if name in ("all", r["set"])]
         s = lambda k: sum(r[k] for r in rs)   # noqa: E731
         print(f"== {args.tag} {name}: talks {len(rs)}  requests {s('requests')} (failed {s('failed')})  {s('seconds'):.0f}s  candidates {s('candidates')}  "
-              f"everyday {s('everyday')}  all-sides-seen {s('safe')}  reference terms {s('hit')}/{s('ref')}")
+              f"everyday {s('everyday')}  all-sides-seen {s('safe')}  English on a second ask {s('guessed')}  reference terms {s('hit')}/{s('ref')}")
 
 
 if __name__ == "__main__":
@@ -177,5 +177,6 @@ if __name__ == "__main__":
     x.add_argument("--only")
     x.add_argument("--split", choices=("tune", "held"), help="held: the nine talks nobody looked at while the prompt was written")
     x.add_argument("--form", default="txt")
+    x.add_argument("--no-second", action="store_true", help="do not ask again for the English of the Chinese terms left without one")
     a = ap.parse_args()
     prep() if a.cmd == "prep" else read(a.extra) if a.cmd == "read" else run(a)

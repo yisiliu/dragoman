@@ -21,11 +21,14 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import zipfile
 from dataclasses import dataclass
-from xml.etree import ElementTree
+from xml.parsers import expat
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -72,7 +75,7 @@ def kind_of(name):
 def _plain(data):
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", "replace")
-    for encoding in ("utf-8-sig", "gb18030"):
+    for encoding in ("utf-8-sig", "gb18030", "cp1252"):   # cp1252: what is neither is most often Western text from Windows
         try:
             return data.decode(encoding)
         except UnicodeDecodeError:
@@ -80,41 +83,77 @@ def _plain(data):
     return data.decode("utf-8", "replace")
 
 
-def _xml_text(data, para, text, breaks=()):
-    if b"<!DOCTYPE" in data[:4096] or b"<!ENTITY" in data[:4096]:   # no Office file declares entities
+class _Enough(Exception):
+    pass
+
+
+def _xml_text(data, para, text, breaks=(), most=None):
+    """The text of an Office XML part, a line a paragraph, at most about `most` characters. Read as
+    a stream: nothing is built from the markup, so a part of nothing but tags costs nothing, and a
+    DOCTYPE is refused wherever it stands and in whatever encoding - no Office file declares
+    entities, and a few bytes of them unfold into gigabytes."""
+    para, text, breaks = para[1:], text[1:], {b[1:] for b in breaks}   # expat's names: "namespace}local"
+    out, state = [], dict(inside=False, chars=0)
+
+    def refuse(*_):
         raise Skip("damaged")
-    out = []
+
+    def start(name, _attrs):
+        if name == text:
+            state["inside"] = True
+
+    def end(name):
+        if name == text:
+            state["inside"] = False
+        elif name in breaks:
+            out.append(" ")
+        elif name == para:
+            out.append("\n")
+
+    def chars(s):
+        if state["inside"]:
+            out.append(s)
+            state["chars"] += len(s)
+            if most and state["chars"] > most:
+                raise _Enough()
+    parser = expat.ParserCreate(namespace_separator="}")
+    parser.buffer_text = True
+    parser.StartDoctypeDeclHandler = parser.EntityDeclHandler = refuse
+    parser.StartElementHandler, parser.EndElementHandler, parser.CharacterDataHandler = start, end, chars
     try:
-        for _, elem in ElementTree.iterparse(io.BytesIO(data), events=("end",)):
-            if elem.tag == text:
-                out.append(elem.text or "")
-            elif elem.tag in breaks:
-                out.append(" ")
-            elif elem.tag == para:
-                out.append("\n")
-                elem.clear()   # a long document is not kept as a tree
-    except ElementTree.ParseError:
+        parser.Parse(data, True)
+    except _Enough:
+        pass
+    except expat.ExpatError:
         raise Skip("damaged") from None
     return "".join(out)
 
 
-def _docx(z, meter):
-    if "word/document.xml" not in z.namelist():
+DOCX_PARTS = re.compile(r"word/(footnotes|endnotes|comments|header\d*|footer\d*)\.xml")
+
+
+def _docx(z, meter, note):
+    """The body, then what stands around it: a name may only be in a footnote or a header."""
+    names = z.namelist()
+    if "word/document.xml" not in names:
         raise Skip("damaged")
-    return _xml_text(meter.take(z.open("word/document.xml")), W + "p", W + "t", (W + "tab", W + "br"))
+    parts = ["word/document.xml"] + sorted(n for n in names if DOCX_PARTS.fullmatch(n))[:meter.limits.members]
+    return "".join(_xml_text(meter.take(z.open(part)), W + "p", W + "t", (W + "tab", W + "br"), meter.limits.chars) for part in parts)
 
 
-def _pptx(z, meter):
+def _pptx(z, meter, note):
     """Each slide, then the notes with the same number (nearly always that slide's)."""
     names = set(z.namelist())
     slides = sorted(int(m.group(1)) for n in names if (m := re.fullmatch(r"ppt/slides/slide(\d+)\.xml", n)))
     if not slides:
         raise Skip("damaged")
+    if len(slides) > meter.limits.members:
+        note("many")
     out = []
-    for i in slides:
+    for i in slides[:meter.limits.members]:
         for part in (f"ppt/slides/slide{i}.xml", f"ppt/notesSlides/notesSlide{i}.xml"):
             if part in names:
-                out.append(_xml_text(meter.take(z.open(part)), A + "p", A + "t", (A + "br",)))
+                out.append(_xml_text(meter.take(z.open(part)), A + "p", A + "t", (A + "br",), meter.limits.chars))
     return "".join(out)
 
 
@@ -134,8 +173,8 @@ def _pdf(data, limits):
         raise Skip("damaged") from None
 
 
-def _text(kind, source, meter):
-    """source: a path, or a stream out of an archive."""
+def _text(kind, source, meter, note):
+    """source: a path, or a stream out of an archive. note(why): something about it worth telling."""
     def whole(cap=None):
         if isinstance(source, str):
             with open(source, "rb") as f:
@@ -146,7 +185,7 @@ def _text(kind, source, meter):
     if kind in ("docx", "pptx"):
         try:   # an uploaded deck may be 200 MB of pictures: opened where it lies; out of an archive, into memory
             with zipfile.ZipFile(source if isinstance(source, str) else io.BytesIO(whole(meter.limits.total))) as z:
-                return (_docx if kind == "docx" else _pptx)(z, meter)
+                return (_docx if kind == "docx" else _pptx)(z, meter, note)
         except (zipfile.BadZipFile, KeyError, RuntimeError, NotImplementedError, OSError):
             raise Skip("damaged") from None
     if kind == "pdf":
@@ -164,7 +203,7 @@ def read_all(files, limits=None, emit=None):
             state["cut"] = True
             return notes.append(dict(name=name, why="budget"))
         try:
-            text = _text(kind, source, meter)
+            text = _text(kind, source, meter, lambda why: notes.append(dict(name=name, why=why)))
             if not text.strip():
                 raise Skip("empty")
         except Skip as e:
@@ -228,6 +267,37 @@ def run(folder, out=None, watch_stdin=True, limits=None):
     except Exception as e:
         emit(ok=False, error=f"{type(e).__name__}: {e}"[:500])
         return 1
+
+
+def read_apart(files, seconds=120):
+    """read_all() for a caller that is not the service (dragoman glossary import): in a child as
+    well, and for no longer than `seconds`. OSError when the child gives no answer."""
+    folder = tempfile.mkdtemp(prefix="dragoman-materials-")
+    try:
+        for i, (_, path) in enumerate(files):
+            os.symlink(os.path.abspath(path), os.path.join(folder, str(i)))
+        with open(os.path.join(folder, "names.json"), "w", encoding="utf-8") as f:
+            json.dump([name for name, _ in files], f, ensure_ascii=False)
+        proc = subprocess.Popen([sys.executable, "-m", "dragoman.materials", folder], stdin=subprocess.PIPE,
+                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        clock = threading.Timer(seconds, proc.kill)
+        clock.start()
+        try:
+            lines = proc.stdout.read().decode("utf-8", "replace").splitlines()
+            proc.wait()
+        finally:
+            clock.cancel()
+            proc.stdin.close()
+            proc.stdout.close()
+        try:
+            last = json.loads(lines[-1]) if lines else {}
+        except ValueError:
+            last = {}
+        if not last.get("ok"):
+            raise OSError(last.get("error") or f"the materials could not be read in {seconds} s")
+        return last["docs"], last["notes"], last["cut"]
+    finally:
+        shutil.rmtree(folder, True)
 
 
 if __name__ == "__main__":   # started by dragoman app and dragoman glossary import, not a command for people

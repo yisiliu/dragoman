@@ -448,35 +448,40 @@ def serve(port=PORT, idle=IDLE):
             {"do": "extract", ...} (termfinder.py), which takes the one slot: the person's model
             works on the GPU the interpretation needs."""
             from dragoman import extract, termfinder
+
+            async def one(raw):
+                if isinstance(raw, bytes):   # a piece of an upload that was stopped while it was on its way
+                    return
+                try:
+                    msg = json.loads(raw)
+                    do = msg.get("do")
+                except (ValueError, TypeError, AttributeError):
+                    msg = do = None
+                if do == "settings":
+                    try:
+                        cfg = await asyncio.to_thread(lambda: extract.settings.write(**{k: msg[k] for k in extract.settings.KEYS if k in msg}))
+                        await ws.send(json.dumps(dict(cfg, kind="settings", outside=extract.outside(cfg["llm_url"]) if cfg["llm_url"] else None), ensure_ascii=False))
+                    except (ValueError, OSError) as e:
+                        await ws.send(json.dumps(dict(kind="refused", do="settings", code="url", detail=str(e))))
+                    return
+                if do == "extract":
+                    if box["busy"]:
+                        await ws.send(json.dumps(dict(kind="refused", do="extract", code="busy", detail=taken()), ensure_ascii=False))
+                        return
+                    box["busy"] = "extract"   # before any await
+                    try:
+                        busy("extract")
+                        await termfinder.find(ws, msg, await asyncio.to_thread(extract.settings.read), other=one)
+                    finally:
+                        busy(None)
+                    return
+                reply, changed = await asyncio.to_thread(glossaries.command, kept, raw)
+                await ws.send(json.dumps(reply, ensure_ascii=False))
+                if changed:
+                    state.tell(glossaries=await asyncio.to_thread(glossaries.listing, kept))
             try:
                 async for raw in ws:
-                    try:
-                        msg = json.loads(raw)
-                        do = msg.get("do")
-                    except (ValueError, TypeError, AttributeError):
-                        msg = do = None
-                    if do == "settings":
-                        try:
-                            cfg = await asyncio.to_thread(lambda: extract.settings.write(**{k: msg[k] for k in extract.settings.KEYS if k in msg}))
-                            await ws.send(json.dumps(dict(cfg, kind="settings", outside=extract.outside(cfg["llm_url"]) if cfg["llm_url"] else None), ensure_ascii=False))
-                        except (ValueError, OSError) as e:
-                            await ws.send(json.dumps(dict(kind="refused", do="settings", code="url", detail=str(e))))
-                        continue
-                    if do == "extract":
-                        if box["busy"]:
-                            await ws.send(json.dumps(dict(kind="refused", do="extract", code="busy", detail=taken()), ensure_ascii=False))
-                            continue
-                        box["busy"] = "extract"   # before any await
-                        try:
-                            busy("extract")
-                            await termfinder.find(ws, msg, await asyncio.to_thread(extract.settings.read))
-                        finally:
-                            busy(None)
-                        continue
-                    reply, changed = await asyncio.to_thread(glossaries.command, kept, raw)
-                    await ws.send(json.dumps(reply, ensure_ascii=False))
-                    if changed:
-                        state.tell(glossaries=await asyncio.to_thread(glossaries.listing, kept))
+                    await one(raw)
             except websockets.ConnectionClosed:
                 pass
 

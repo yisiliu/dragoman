@@ -122,6 +122,8 @@ $PY demo_site.py serve     # http://127.0.0.1:8765 （python -m http.server 不�
 | 从材料里找术语：各种文件读出来丢不丢、模型抽得怎样 | `$PY extractbench.py prep`（20 场讲话各做成 txt / docx / pptx / PDF，要 pandoc 和 Chrome）→ `read`（不用模型）→ `run --url http://127.0.0.1:8089 --tag <说明> [--form pdf] [--both] [--split held]`（要你自己起一个 OpenAI 兼容的模型） | read 10 秒；run 每个模型 3–6 分钟 |
 | 广播带得动多少 WebRTC 听众 | `$PY rtc_scale.py`（真的听众口 + 只会哼的同传器，10 / 50 / 100 / 200 个 aiortc 听众在另外五个进程里；报听众口的 CPU、事件循环最晚醒来多久、每个听众每秒收到几个包） | ~2.5 分钟 |
 | 网页界面抓标签页声音通不通 | `caffeinate -d $PY tab_e2e.py`（无头 Chrome 两个标签页，一个放样例、一个是页面；经 CDP 真点"开始"；`--disable-audio-output` 不出声）| ~1.5 分钟 |
+| 术语编辑面板里"从材料里找术语"通不通 | `caffeinate -d $PY terms_e2e.py`（真服务 + 无头 Chrome + 脚本自带的假模型，不需要任何模型；12 步，PASS / FAIL）| ~20 秒 |
+| 配音或翻译突然慢了一倍：GPU 上还有谁 | `python gpuwho.py 5`（5 秒内各进程用了多少 GPU 时间；不用 sudo，读 `ioreg`）| 5 秒 |
 | 网页界面的文件翻译通不通 | `$PY file_e2e.py [--restart]`（起自己的服务，走 `/file` 上传样例 → 等完成 → 取回结果核对句数和时长；`--restart` 在任务中途关掉服务再起，看到"没做完"并重试成功）| ~2 分钟 / ~3 分钟 |
 | 克隆音色稳不稳 | `$PY tts_bench.py --target zh [--ref x.wav --ref-text "…"] [--ref-max-tempo 1.5] [--tempo 1.3]` | ~4 分钟 |
 | 术语表有没有用 | `$PY termbench.py prep --set en_acl`（或 `zh_realsi`；数据放 `bench-data/acl6060/`、`bench-data/realsi/`）→ `simbench.py record/run --stem en_acl [--glossary bench-data/en_acl.terms.tsv]` → `$PY termbench.py score --set en_acl --trace … --run …` | 每组 ~5 分钟 |

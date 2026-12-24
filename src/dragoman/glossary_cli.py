@@ -53,23 +53,51 @@ def find(args, root, out):
         have = glossaries.read(root, args.id)
         if have is None:
             raise Refused("gone")
-    docs, notes, cut = materials.read_all([(os.path.basename(p), p) for p in args.files])
+    for p in args.files:
+        if not os.path.isfile(p):
+            raise SystemExit(t(f"没有这个文件：{p}", f"no such file: {p}"))
+    try:   # in a child, with a time limit: these files may come from anyone
+        docs, notes, cut = materials.read_apart([(os.path.basename(p), p) for p in args.files])
+    except OSError as e:
+        raise SystemExit(t(f"材料没有读出来：{e}", f"the materials could not be read: {e}")) from None
     for n in notes:
         print(f"  {n['name']}: {n['why']}", file=sys.stderr)
     if not docs:
         raise SystemExit(t("这些文件里没有读到文字。", "No text could be read from those files."))
     try:
-        found, failed = extract.run(docs, extract.ask_at(url, model),
+        asker = extract.ask_at(url, model)
+        found, failed = extract.run(docs, asker, again=getattr(asker, "again", None),
                                     progress=lambda done, total: print(f"\r  {done} / {total}", end="", file=sys.stderr, flush=True))
     except extract.Unreachable as e:
         raise SystemExit(t(f"\n{url} 上的模型没有应答：{e}", f"\nthe model at {url} did not answer: {e}")) from None
     print(file=sys.stderr)
-    taken = [c for c in found if args.accept == "all" or extract.from_materials(c)]
+    # what is already in the glossary stays as it is, but a term that had no translation there may get one
+    rows = [dict(row) for row in have["terms"]] if have else []
+    known = {(row["en"].casefold() or row["zh"]): row for row in rows}
+    taken = []
+    for c in found:
+        if not (args.accept == "all" or extract.from_materials(c)):
+            continue
+        old = known.get(c["en"].casefold() or c["zh"])
+        if old is None and len(rows) >= glossaries.MOST:
+            continue   # full: the candidates come most mentioned first, so these are the least
+        taken.append(c)
+        en = c["en"] or (c.get("guess", "") if args.accept == "all" else "")   # the English the model gave when asked again
+        if old is None:
+            rows.append({"en": en, "zh": c["zh"]})
+            known[c["en"].casefold() or c["zh"]] = rows[-1]
+        elif c["zh"] and not old["zh"]:
+            old["zh"] = c["zh"]
+        elif en and not old["en"]:
+            old["en"] = en
+    wanted = sum(1 for c in found if args.accept == "all" or extract.from_materials(c))
     for c in found:   # every candidate is shown; "+" marks what goes in
-        print(f"{'+' if c in taken else ' '} {c['en'] or '—'}\t{c['zh'] or '—'}\t{c['count']}\t{'/'.join(c['seen'])}", file=out)
+        print(f"{'+' if c in taken else ' '} {c['en'] or (c['guess'] + '?' if c.get('guess') else '—')}\t{c['zh'] or '—'}\t{c['count']}\t{'/'.join(c['seen'])}", file=out)
     if cut or failed:
         print(t(f"  （材料没读完：{cut}；模型没答上来的段数：{failed}）", f"  (materials cut short: {cut}; pieces the model did not answer: {failed})"), file=sys.stderr)
-    rows = (have["terms"] if have else []) + [{"en": c["en"], "zh": c["zh"]} for c in taken]
+    if wanted > len(taken):
+        print(t(f"  （一本最多 {glossaries.MOST} 条：最少提到的 {wanted - len(taken)} 条没有收）",
+                f"  (a glossary holds {glossaries.MOST}: the {wanted - len(taken)} least mentioned were left out)"), file=sys.stderr)
     gid, _ = glossaries.save(root, args.name or (have["name"] if have else ""), rows, args.id)
     print(gid, file=out)
     return 0

@@ -127,7 +127,12 @@ h1.name { overflow-wrap: anywhere; font-size: clamp(1.5rem, 3.4vw, 2.3rem); max-
 .gfind .shelf { margin-top: 0.9rem; }
 .gfind .shelf .facts { overflow-wrap: anywhere; }
 .gfind .bar { margin: 1rem 0 0.9rem; }
-@media (max-width: 34rem) { .gfind .ask2 { grid-template-columns: 1fr; } }
+.gfind .paste { display: grid; grid-template-columns: 1fr auto; gap: 0.4rem clamp(1rem, 3vw, 2.4rem); align-items: end; margin-top: 1.1rem; }
+.gfind .paste textarea { font-family: var(--sans); font-size: 0.9rem; line-height: 1.6; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.45rem 0; min-width: 0; resize: vertical; }
+.gfind .paste textarea:focus { outline: none; border-color: var(--seal); }
+.gfind .paste .quiet { margin-left: 0; }
+.gfind .paste ~ .file { margin-top: 1.1rem; }
+@media (max-width: 34rem) { .gfind .ask2, .gfind .paste { grid-template-columns: 1fr; } }
 .grows .does { font-family: var(--sans); font-size: 0.8rem; white-space: nowrap; min-width: 6.5em; text-align: right; }
 .grows .quiet { margin-left: 0.9rem; }
 @media (max-width: 34rem) { .grows { grid-template-columns: 1fr 1fr; } .grows .does { grid-column: 1 / -1; text-align: left; min-width: 0; } .grows .does:empty { display: none; } }
@@ -138,6 +143,7 @@ footer dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.4rem; 
 footer dt { font-weight: 600; }
 footer dd { margin: 0; overflow-wrap: anywhere; }
 footer .quiet { margin-left: 0; }
+footer #lang { float: right; }
 </style>
 </head>
 <body>
@@ -264,7 +270,8 @@ footer .quiet { margin-left: 0; }
         <div class="ask2"><input id="m-url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"><input id="m-model" autocomplete="off" spellcheck="false"><button class="quiet" id="m-save" data-t="gSave"></button></div>
       </div>
       <div id="m-idle" hidden>
-        <div class="drop" id="m-drop"><p data-t="mDrop"></p><button class="act" id="m-choose" data-t="mChoose"></button><input type="file" id="m-picker" multiple accept=".pdf,.pptx,.docx,.txt,.md,.srt,.zip" hidden></div>
+        <div class="drop" id="m-drop"><p data-t="mDrop"></p><button class="act" id="m-choose" data-t="mChoose"></button><input type="file" id="m-picker" multiple accept=".pdf,.pptx,.docx,.txt,.md,.srt,.zip,.tsv,.csv" hidden></div>
+        <div class="paste"><textarea id="m-text" rows="2" spellcheck="false" autocomplete="off"></textarea><button class="quiet" id="m-ask" data-t="mAsk"></button></div>
         <p class="notice" id="m-outside" hidden style="margin-top:0.9rem"></p>
         <p class="file"><span id="m-now"></span> <button class="quiet" id="m-change" data-t="mChange"></button></p>
       </div>
@@ -327,6 +334,7 @@ footer .quiet { margin-left: 0; }
 </main>
 
 <footer>
+  <button class="quiet" id="lang"></button>
   <details>
     <summary data-t="settings"></summary>
     <dl>
@@ -342,7 +350,8 @@ footer .quiet { margin-left: 0; }
 import { apply, baseName, canStart, canSwitch, clock, cueAt, duration, eta, fileView, hearing, human, jobEta, jobFraction, joined,
          kept, looksLikeVideo, merge, pasted, progress, termsFor, transcript as asText, view, volumes } from "./js/app-logic.js";
 
-const zh = (navigator.language || "en").toLowerCase().startsWith("zh");
+// the browser's language, unless the person chose the other one here (the switch in the footer)
+const zh = (localStorage.getItem("lang") || navigator.language || "en").toLowerCase().startsWith("zh");
 document.documentElement.lang = zh ? "zh" : "en";
 const T = {
   kicker: ["Dragoman · 一台笔记本就能跑的同传", "Dragoman · an interpreter that runs on one laptop"],
@@ -454,6 +463,8 @@ const T = {
              "Dragoman ships no model for reading materials. If one runs on this computer (llama.cpp, Ollama, LM Studio…, an OpenAI-compatible interface), put its address here; the model's name is optional. Without one, typing and pasting terms work as before."],
   mModel: ["模型名（可不填）", "Model name (optional)"],
   mDrop: ["把这场会的材料拖到这里：PDF、PPT、Word、文本，或者把它们打成一个 zip。找到的词先列在下面，由你一条条收下。", "Drop the meeting's materials here: PDF, PowerPoint, Word, text, or a zip of them. What is found is listed below for you to accept, term by term."],
+  mText: ["或者把文字贴在这里：议程、讲稿、邮件……", "Or paste text here: an agenda, a script, an e-mail…"], mAsk: ["从这段文字里找", "Find terms in this text"],
+  mLost: ["和 Dragoman 的连接断了，没有找完。", "The connection to Dragoman was lost before the search was done."],
   mChoose: ["选文件", "Choose files"], mChange: ["改地址", "Change the address"], mAgain: ["再找一次", "Look again"],
   mOutside: ["注意：材料里的文字会发到这台电脑以外的", "Mind: the text of the materials will be sent off this computer, to"],
   mBadUrl: ["这不是一个 http:// 或 https:// 的地址。", "That is not an http:// or https:// address."],
@@ -468,6 +479,7 @@ const T = {
               upload: ["材料没交出去。", "The materials did not get through."],
               read: ["读材料时出错了。", "Reading the materials failed."],
               unreachable: ["那个地址上的模型没有应答。它在运行吗？地址和模型名对吗？", "The model at that address did not answer. Is it running? Are the address and the model's name right?"],
+              many: ["一次最多 20 个文件；更多的请打成一个 zip。", "At most 20 files at a time: put more of them in one zip."],
               cancelled: ["已取消。", "Cancelled."], what: ["没有可以读的材料。", "There was nothing to read."] },
   mWhy: { kind: ["不是能读的格式", "not a format that is read"], old: ["是旧格式（.doc / .ppt / .xls），请另存为新格式", "an old format (.doc / .ppt / .xls): save it in the new one"],
           damaged: ["打不开或已损坏", "damaged or unreadable"], empty: ["里面没有文字（是扫描件？）", "has no text in it (a scan?)"], big: ["解开后太大", "too big once unpacked"],
@@ -535,6 +547,7 @@ const stats = { final: 0, interp: 0, last: "", chunks: 0, peak: 0, frames: 0 };
 
 function render() {
   const v = view(state, connected);
+  $("lang").hidden = session !== "idle" || !!editing || uploading;   // switching reloads the page: not in the middle of something
   for (const name of ["loading", "gone", "setup", "installing", "failed"]) $("v-" + name).hidden = name !== v;
   const ed = v === "main" && !!editing;   // the editor takes the place of whatever mode is shown
   $("v-terms").hidden = !ed;
@@ -639,12 +652,13 @@ function wire(ed, first) {
     if (editing !== ed) return;
     const m = JSON.parse(e.data), f = ed.find;
     if (m.kind === "settings") { f.cfg = m; f.setup = false; f.trouble = ""; return renderTerms(); }
+    if ((m.kind === "go" || m.kind === "got") && f.phase !== "run") return;   // stopped: nothing more is sent
     if (m.kind === "go") { f.stage = "send"; return piece(ed, m.file, 0); }
     if (m.kind === "got") { f.sent = f.files.slice(0, m.file).reduce((n, x) => n + x.size, 0) + m.bytes; if (m.bytes < f.files[m.file].size) piece(ed, m.file, m.bytes); return renderTerms(); }
     if (m.kind === "progress") { f.stage = m.stage; f.done = m.done || 0; f.total = m.total || 0; return renderTerms(); }
     if (m.kind === "candidates") { Object.assign(f, { phase: "found", terms: m.terms, notes: m.notes, cut: m.cut, failed: m.failed }); return renderTerms(); }
     if (m.kind === "refused" && m.do === "settings") { f.trouble = t("mBadUrl"); return renderTerms(); }
-    if (m.kind === "refused" && m.do === "extract") { f.phase = "idle"; f.trouble = t2("mRefused", m.code) + (m.code === "busy" || !m.detail ? "" : ` ${m.detail}`); return renderTerms(); }
+    if (m.kind === "refused" && m.do === "extract") { f.phase = "idle"; f.trouble = t2("mRefused", m.code) + (["read", "unreachable", "upload"].includes(m.code) && m.detail ? ` ${m.detail}` : ""); return renderTerms(); }
     ed.saving = false;
     if (m.kind === "glossary") { ed.name = m.name; ed.based = m.updated; ed.rows = [...m.terms, { en: "", zh: "" }]; ed.loading = false; drawTerms(); }
     else if (m.kind === "saved") { gloss = m.id; localStorage.setItem("glossary", gloss); return closeTerms(); }
@@ -654,7 +668,7 @@ function wire(ed, first) {
   };
   ws.onclose = () => {
     if (editing !== ed || ed.ws !== ws) return;
-    if (ed.find.phase === "run") { ed.find.phase = "idle"; ed.find.trouble = t2("mRefused", "upload"); }
+    if (ed.find.phase === "run") { ed.find.trouble = ed.find.stage === "send" ? t2("mRefused", "upload") : t("mLost"); ed.find.phase = "idle"; }
     if (ed.saving || ed.loading) { ed.saving = false; ed.trouble = t("gLost"); }
     render();
   };
@@ -673,20 +687,38 @@ async function piece(ed, i, from) {
   catch { ed.find.phase = "idle"; ed.find.trouble = t("upRead"); ed.ws.close(); renderTerms(); }
 }
 
-function findTerms(files) {
+async function findTerms(files, text = "") {
   const ed = editing, f = ed.find;
-  files = files.filter((x) => x.size);
-  if (!files.length || f.phase === "run" || !(f.cfg && f.cfg.llm_url)) return;
-  Object.assign(f, { phase: "run", files, sent: 0, size: files.reduce((n, x) => n + x.size, 0), stage: "send", done: 0, total: 0, terms: [], notes: [], cut: false, failed: 0, trouble: "", took: false });
-  gsend(ed, { do: "extract", files: files.map((x) => ({ name: x.name.slice(0, 255), size: x.size })) });
+  if (f.phase === "run") return;
+  // a table of terms is terms already: into the rows above, not to the model
+  const tables = files.filter((x) => /\.(tsv|csv)$/i.test(x.name));
+  let rows = [];
+  for (const x of tables) {
+    let body = "";
+    try { body = await x.text(); } catch { }
+    rows = rows.concat(pasted(/\.csv$/i.test(x.name) ? body.replace(/"/g, "").replace(/,/g, "\t") : body));
+  }
+  if (editing !== ed) return;
+  if (rows.length) { ed.rows.splice(ed.rows.length - 1, 0, ...rows); ed.dirty = true; drawTerms(); }
+  f.trouble = rows.length ? (zh ? `表格里的 ${rows.length} 条直接放进了上面的表。` : `The ${rows.length} rows of the table went straight into the table above.`) : "";
+  files = files.filter((x) => x.size && !tables.includes(x));
+  if (!files.length && !text.trim()) { if (!tables.length) f.trouble = t2("mRefused", "what"); return renderTerms(); }
+  if (!(f.cfg && f.cfg.llm_url)) { f.setup = true; f.trouble = t2("mRefused", "no-model"); return renderTerms(); }
+  Object.assign(f, { phase: "run", files, sent: 0, size: files.reduce((n, x) => n + x.size, 0), stage: files.length ? "send" : "read", done: 0, total: 0, terms: [], notes: [], cut: false, failed: 0, trouble: "", took: false });
+  gsend(ed, { do: "extract", files: files.map((x) => ({ name: x.name.slice(0, 255), size: x.size })), text });
   renderTerms();
 }
 
 // accepted: a row of the table like any other, to be looked at and saved by the person
-function accept(c) {
-  const ed = editing, rows = ed.rows;
-  if (!rows.some((r) => r.en.trim() === c.en && r.zh.trim() === c.zh)) rows.splice(rows.length - 1, 0, { en: c.en, zh: c.zh });
-  ed.find.terms = ed.find.terms.filter((x) => x !== c); ed.find.took = true;
+// guess: with the English the model gave for a Chinese term when asked again; taken in bulk, such
+// a term goes in as the materials have it and stays listed, its English still to be taken
+function accept(c, guess = true) {
+  const ed = editing, rows = ed.rows, en = c.en || (guess && c.guess) || "";
+  const bare = c.guess && rows.find((r) => !r.en.trim() && r.zh.trim() === c.zh);
+  if (bare && en) bare.en = en;
+  else if (!rows.some((r) => r.en.trim() === en && r.zh.trim() === c.zh)) rows.splice(rows.length - 1, 0, { en, zh: c.zh });
+  if (c.guess && !guess) c.taken = true; else ed.find.terms = ed.find.terms.filter((x) => x !== c);
+  ed.find.took = true;
   ed.dirty = true;
 }
 // a translation the materials do not have is the model's word alone: never taken in bulk
@@ -698,7 +730,7 @@ function renderFind() {
   $("m-idle").hidden = !(has && !setup && f.phase === "idle");
   $("m-run").hidden = f.phase !== "run";
   $("m-found").hidden = f.phase !== "found";
-  $("m-model").placeholder = t("mModel");
+  $("m-model").placeholder = t("mModel"); $("m-text").placeholder = t("mText");
   if (has) {
     $("m-now").textContent = [f.cfg.llm_url, f.cfg.llm_model].filter(Boolean).join(" · ");
     $("m-outside").textContent = f.cfg.outside ? `${t("mOutside")} ${f.cfg.outside}` : ""; $("m-outside").hidden = !f.cfg.outside;
@@ -710,17 +742,17 @@ function renderFind() {
       : t(f.stage === "send" ? "mSending" : "mReading");
   }
   if (f.phase === "found") {
-    const safe = f.terms.filter(fromMaterials);
+    const safe = f.terms.filter((c) => fromMaterials(c) && !c.taken);
     $("m-summary").textContent = f.terms.length ? (zh ? `找到 ${f.terms.length} 条` : `${f.terms.length} found`) : t(f.took ? "mTook" : "mNone");
     $("m-all").hidden = !safe.length;
     $("m-all").textContent = zh ? `收下见于材料的 ${safe.length} 条` : `Accept the ${safe.length} that are in the materials`;
-    $("m-all").onclick = () => { safe.forEach(accept); drawTerms(); renderTerms(); };
+    $("m-all").onclick = () => { safe.forEach((c) => accept(c, false)); drawTerms(); renderTerms(); };
     $("m-list").replaceChildren(...f.terms.map((c) => {
       const li = el("li"), does = el("span", "does"), take = el("button", "quiet", t("mAccept"));
-      const whose = c.seen.length === 2 ? t("mBoth") : c.zh && !c.seen.includes("zh") ? t("mZhGuess") : c.en && !c.seen.includes("en") ? t("mEnGuess") : t("mSeen");
+      const whose = c.seen.length === 2 ? t("mBoth") : c.zh && !c.seen.includes("zh") ? t("mZhGuess") : c.guess || (c.en && !c.seen.includes("en")) ? t("mEnGuess") : t("mSeen");
       take.onclick = () => { accept(c); drawTerms(); renderTerms(); };
       does.append(take);
-      li.append(el("span", "name", [c.en, c.zh].filter(Boolean).join("  ·  ")), does, el("span", "facts", [`${c.count}×`, whose, c.where].filter(Boolean).join(" · ")));
+      li.append(el("span", "name", [c.en || c.guess, c.zh].filter(Boolean).join("  ·  ")), does, el("span", "facts", [`${c.count}×`, whose, c.where].filter(Boolean).join(" · ")));
       return li;
     }));
   }
@@ -1169,6 +1201,9 @@ $("m-save").onclick = () => gsend(editing, { do: "settings", llm_url: $("m-url")
 $("m-change").onclick = () => { const f = editing.find; f.setup = true; $("m-url").value = f.cfg.llm_url; $("m-model").value = f.cfg.llm_model; renderTerms(); $("m-url").focus(); };
 $("m-choose").onclick = () => $("m-picker").click();
 $("m-picker").onchange = () => { const files = [...$("m-picker").files]; $("m-picker").value = ""; findTerms(files); };
+$("m-ask").onclick = () => { const text = $("m-text").value; if (text.trim()) { $("m-text").value = ""; findTerms([], text); } };
+$("lang").textContent = zh ? "English" : "中文"; $("lang").lang = zh ? "en" : "zh";
+$("lang").onclick = () => { localStorage.setItem("lang", zh ? "en" : "zh"); location.reload(); };
 $("m-cancel").onclick = () => gsend(editing, { do: "cancel" });
 $("m-again").onclick = () => { editing.find.phase = "idle"; renderTerms(); };
 $("castend").onclick = () => tell({ do: "cast-stop" });
