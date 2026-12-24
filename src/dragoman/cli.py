@@ -154,6 +154,32 @@ A listener takes 100-190 kbit/s (8-bit mu-law, sent only while there is sound).
 The audio can only be brought from this machine; --key keeps out people who were not given the
 address - it travels in clear text on the network.
 """),
+        glossary=t("""\
+示例：
+  dragoman glossary list                                   每本一行：id、条数、名字（--json 给程序读）
+  dragoman glossary put --name "ACL 讲座" terms.tsv         新建；每行 英文<TAB>中文（--direction zh 时反过来），打印 id
+  echo '[{"en": "KinyaBERT", "zh": ""}]' | dragoman glossary put --name ACL --id <id>     整本替换
+  dragoman glossary show <id>                              看里面的术语
+  dragoman glossary import 论文.pdf 幻灯片.pptx --name ACL    用你自己的本地大模型从材料里找术语（--llm-url，或网页里填过的地址）
+  dragoman glossary export <id> --direction en > terms.tsv 写成 --glossary 认的文件
+  dragoman live --direction en --glossary <id>             用它（file、serve、broadcast 也一样）
+
+一边留空的术语只在那一边是源语言时帮识别。两种语言里写法一样的词（BERT）两边都要填。
+一本最多 200 条：日常词不要放，它们会让识别误触发。
+""", """\
+Examples:
+  dragoman glossary list                                   one a line: id, number of terms, name (--json for programs)
+  dragoman glossary put --name "ACL talks" terms.tsv        a new one; `English<TAB>Chinese` a line (the reverse with --direction zh); prints the id
+  echo '[{"en": "KinyaBERT", "zh": ""}]' | dragoman glossary put --name ACL --id <id>     replace the whole of it
+  dragoman glossary show <id>                              its terms
+  dragoman glossary import paper.pdf slides.pptx --name ACL find terms in materials with a model you run (--llm-url, or the address set in the page)
+  dragoman glossary export <id> --direction en > terms.tsv as a file --glossary takes
+  dragoman live --direction en --glossary <id>             use it (file, serve and broadcast take it too)
+
+A term with one side empty only helps recognition where the other side is the language heard. A word
+written the same in both languages (BERT) goes on both sides.
+At most 200 terms: leave everyday words out, they make the recognizer hear them where they were not said.
+"""),
         check=t("""\
 示例：
   dragoman check          列出每个依赖项是否就绪，并给出缺失项的获取方式
@@ -216,8 +242,9 @@ def build_parser():
                         help=t("参考音频的语种（默认按逐字稿猜：有汉字是 zh，否则 en；别的语种要写明）",
                                "the language of that recording (guessed from the transcript: Chinese characters = zh, "
                                "else en; name any other)"))
-        sp.add_argument("--glossary", metavar="TSV", help=t("术语表：每行 源语言术语<TAB>译法（# 开头为注释）",
-                                                            "glossary: `source term<TAB>translation` a line (# starts a comment)"))
+        sp.add_argument("--glossary", metavar="TSV|ID", help=t("术语表：一个文件，每行 源语言术语<TAB>译法（# 开头为注释）；或者一本存着的术语的 id（dragoman glossary list）",
+                                                               "glossary: a file, `source term<TAB>translation` a line (# starts a comment); "
+                                                               "or the id of a kept glossary (dragoman glossary list)"))
 
     def common(sp):
         sp.add_argument("--direction", choices=choices(), required=True, metavar="DIR", help=direction_help)
@@ -298,6 +325,39 @@ def build_parser():
                                                    "a key for listening: the page then opens only with ?key=WORD "
                                                    "(the full address is printed)"))
 
+    s = sub.add_parser("glossary", help=t("存着的术语本（网页和命令行共用）", "the kept glossaries (shared with the page)"),
+                       description=t("网页上的术语本，在终端里列出、读、写、导出、删除。一条术语存的是中英两边各怎么说，所以一本两个方向都能用。"
+                                     "别的程序在会议开始前用 put 把这场会的术语写进来。读写的是同一个文件夹，dragoman app 开没开着都行。",
+                                     "The page's glossaries from a terminal: list, read, write, export, delete. A term holds what the "
+                                     "thing is called in English and in Chinese, so one glossary serves both directions. Another program "
+                                     "writes a meeting's terms with put before it starts. The folder is the page's own, whether or not "
+                                     "dragoman app is running."),
+                       epilog=ep["glossary"], formatter_class=raw)
+    g = s.add_subparsers(dest="what", required=True, metavar="{list,show,put,import,export,delete}")
+    x = g.add_parser("import")
+    x.add_argument("files", nargs="+", metavar="FILE", help=t("材料：PDF、pptx、docx、txt、md，或它们的 zip", "materials: PDF, pptx, docx, txt, md, or a zip of them"))
+    x.add_argument("--name", help=t("新术语本的名字（给了 --id 就不用）", "the new glossary's name (not needed with --id)"))
+    x.add_argument("--id", help=t("加进这一本；不写就新建", "add to this glossary; a new one when omitted"))
+    x.add_argument("--accept", choices=("seen", "all"), default="seen",
+                   help=t("seen（默认）：只收两边都能在材料里找到的；all：模型自己给的译法也收",
+                          "seen (default): only terms whose every side is in the materials; all: also translations that are the model's own"))
+    x.add_argument("--llm-url", metavar="URL", help=t("大模型的地址（默认用网页里填的）", "the model's address (default: the one set in the page)"))
+    x.add_argument("--llm-model", metavar="NAME")
+    x = g.add_parser("list")
+    x.add_argument("--json", action="store_true")
+    x = g.add_parser("show")
+    x.add_argument("id")
+    x.add_argument("--json", action="store_true")
+    x = g.add_parser("put")
+    x.add_argument("file", nargs="?", metavar="FILE", help=t("JSON 或 tsv；不写或写 - 就读标准输入", "JSON or tsv; standard input when omitted or -"))
+    x.add_argument("--name", required=True)
+    x.add_argument("--id", help=t("整本替换这一本；不写就新建", "replace this glossary; a new one when omitted"))
+    x.add_argument("--direction", choices=("en", "zh"), default="en", help=t("tsv 第一列的语言（默认 en）", "the language of a tsv's first column (default en)"))
+    x = g.add_parser("export")
+    x.add_argument("id")
+    x.add_argument("--direction", choices=("en", "zh"), required=True, help=t("源语言：它的那一边写在第一列", "the source language: its side goes in the first column"))
+    x = g.add_parser("delete")
+    x.add_argument("id")
     s = sub.add_parser("check", help=t("环境自检", "check the environment"),
                        description=t("检查模型、工具和翻译 server 是否就绪。", "Check that the models, tools and translation server are in place."),
                        epilog=ep["check"], formatter_class=raw)
@@ -458,8 +518,23 @@ def cmd_stop(_args):
     return 0
 
 
+def cmd_glossary(args):
+    from dragoman import glossary_cli
+    return glossary_cli.run(args)
+
+
+def _glossary_there(args):
+    """Before any model is loaded: a glossary that names nothing ends the command with words."""
+    from dragoman.glossaries import held
+    try:
+        held(args.glossary)
+    except ValueError as e:
+        sys.exit(str(e))
+
+
 def cmd_live(args):
     from dragoman import live_cli
+    _glossary_there(args)
     return live_cli.run(args)
 
 
@@ -479,6 +554,7 @@ def _need_websockets(cmd):
 
 def cmd_serve(args):
     _need_websockets("serve")
+    _glossary_there(args)
     from dragoman.ws_server import serve
     serve(args.host, args.port, args.direction, args.layout, args.clone_audio, args.clone_text, args.glossary,
           args.voices, args.clone_lang, warm=args.warm)
@@ -505,6 +581,7 @@ def cmd_broadcast(args):
                 print(f"  {i:2d}  {d['name']}  " + t(f"（{d['max_input_channels']} 声道，{int(d['default_samplerate'])} Hz）",
                                                      f"({d['max_input_channels']} channels, {int(d['default_samplerate'])} Hz)"))
         return 0
+    _glossary_there(args)
     _need_websockets("broadcast")
     from dragoman.broadcast import serve
     device = args.input_device
@@ -531,7 +608,7 @@ def main():
     app_env(sys.argv[1:], os.environ)
     args = build_parser().parse_args()
     return {"check": cmd_check, "setup": cmd_setup, "stop": cmd_stop, "live": cmd_live, "file": cmd_file,
-            "serve": cmd_serve, "broadcast": cmd_broadcast, "app": cmd_app}[args.cmd](args)
+            "serve": cmd_serve, "broadcast": cmd_broadcast, "app": cmd_app, "glossary": cmd_glossary}[args.cmd](args)
 
 
 if __name__ == "__main__":

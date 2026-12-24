@@ -313,7 +313,9 @@ function column(page) {
   };
 }
 const interp = column($("interp")), source = column($("source"));
+let seen = 0;   // the number of the last settled text shown: what a socket that comes back asks to be given after
 function show(ev) {
+  if (ev.n) seen = ev.n;
   if (ev.kind === "interp") {   // the phrase being spoken is marked, as on the demo page
     const first = interp.empty();
     interp.settle(interp.pending());
@@ -328,6 +330,7 @@ function connect() {
   setStatus(T.connecting);
   ws = new WebSocket(`ws://${location.host}/listen?ch=${ctx && !rtcOn ? channel : "none"}`
                      + (rtcOn && sid ? `&sid=${encodeURIComponent(sid)}` : "")   // the connection that is playing is still ours
+                     + (seen ? `&after=${seen}` : "")   // the text that went by while the socket was away
                      + (KEY ? `&key=${encodeURIComponent(KEY)}` : ""));   // no audio is sent before the tap
   ws.binaryType = "arraybuffer";
   ws.onmessage = (e) => {
@@ -342,7 +345,7 @@ function connect() {
         sid = ev.sid;
         if (started && !pc && offered && rtcTries < RTC_TRIES) call();
         else if (started && !pc) buffers();
-        if (interp.empty() && source.empty()) ev.recent.forEach(show);
+        ev.recent.forEach((e) => { if (!e.n || e.n > seen) show(e); });
       }
       if (ev.direction) setStatus(`${ev.direction} → ${ev.target}`.toUpperCase(), "live");
       else setStatus(T.notYet);

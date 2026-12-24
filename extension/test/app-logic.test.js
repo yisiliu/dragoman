@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { joined, merge, apply, canStart, canSwitch, duration, eta, human, progress, view } from "../../src/dragoman/web/js/app-logic.js";
+import { kept, pasted, termsFor, transcript, joined, merge, apply, canStart, canSwitch, duration, eta, human, progress, view } from "../../src/dragoman/web/js/app-logic.js";
 
 test("the page shows what the service's phase calls for", () => {
   assert.equal(view(null, false), "gone");
@@ -160,4 +160,28 @@ test("until the models are loaded nothing is interpreted, so the original plays 
 test("a source Chrome could not silence still plays by itself: the page adds nothing to it", () => {
   assert.deepEqual(hearing("duck", true, false), { gain: 0, split: false });
   assert.deepEqual(hearing("split", false, false), { gain: 0, split: false });
+});
+
+test("a finished recording as text: the time, the original, the interpretation", () => {
+  const text = transcript([{ a: 0.5, src: "Good afternoon.", text: "下午好。" }, { a: 75, src: "Thank you.", text: "" }]);
+  assert.equal(text, "[0:00]\nGood afternoon.\n下午好。\n\n[1:15]\nThank you.\n\n");
+});
+
+test("rows pasted from a table: the Chinese side is the one with Chinese in it", () => {
+  assert.deepEqual(pasted("named entity recognition\t命名实体识别\r\n周家伟\tZhou Jiawei\n\n# a note\nKinyaBERT\n嵌入\nBERT\tBERT\n"), [
+    { en: "named entity recognition", zh: "命名实体识别" }, { en: "Zhou Jiawei", zh: "周家伟" }, { en: "KinyaBERT", zh: "" },
+    { en: "", zh: "嵌入" }, { en: "BERT", zh: "BERT" }]);
+  assert.deepEqual(pasted("  \n"), []);
+});
+
+test("what the editor keeps: trimmed rows that say something", () => {
+  assert.deepEqual(kept([{ en: " BPE ", zh: "" }, { en: "", zh: " " }, { en: "", zh: "嵌入" }]), [{ en: "BPE", zh: "" }, { en: "", zh: "嵌入" }]);
+});
+
+test("what a session can use of a glossary, and how much of it a file's recognizer is prompted with", () => {
+  const g = { terms: 60, usable: { en: { terms: 58, prompt: 31 }, zh: { terms: 40, prompt: 40 } } };
+  assert.deepEqual(termsFor(g, "en", false), { all: 60, usable: 58, prompted: null });
+  assert.deepEqual(termsFor(g, "en", true), { all: 60, usable: 58, prompted: 31 });
+  assert.deepEqual(termsFor(g, "zh", true), { all: 60, usable: 40, prompted: null });
+  assert.deepEqual(termsFor({ terms: 3 }, "en", true), { all: 3, usable: 0, prompted: null });
 });

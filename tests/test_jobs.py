@@ -32,6 +32,12 @@ class HeaderTest(unittest.TestCase):
         self.assertEqual(jobs.header('{"name": "讲话.mp4", "size": 5, "direction": "zh", "x": 1}'),
                          ({"name": "讲话.mp4", "size": 5, "direction": "zh"}, None))
 
+    def test_a_header_may_name_a_glossary(self):
+        head, _ = jobs.header(json.dumps({"name": "a.mp4", "size": 5, "direction": "en", "glossary": "ab" * 16}))
+        self.assertEqual(head["glossary"], "ab" * 16)
+        for bad in ("../x", "", 5, "AB" * 16):
+            self.assertEqual(jobs.header(json.dumps({"name": "a", "size": 5, "direction": "en", "glossary": bad})), (None, "glossary"))
+
     def test_what_is_refused(self):
         for raw in ("no", "[]", '{"name": "", "size": 5, "direction": "en"}', '{"name": "a", "size": 0, "direction": "en"}',
                     '{"name": "a", "size": "5", "direction": "en"}', '{"name": "a", "size": true, "direction": "en"}',
@@ -182,3 +188,15 @@ class JobTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExportCommandTest(unittest.TestCase):
+    def test_an_export_names_a_job_and_its_balance_stays_in_range(self):
+        job = "ab" * 16
+        self.assertEqual(jobs.file_command(json.dumps({"do": "file-export", "id": job})), ("file-export", job))
+        self.assertIsNone(jobs.file_command(json.dumps({"do": "file-export", "id": "../x"})))
+        self.assertEqual(jobs.file_command(json.dumps({"do": "file-reveal", "id": "/etc"})), ("file-reveal", None))
+        self.assertEqual(jobs.volumes(json.dumps({"source": 0.5, "interp": 3})), (0.5, 1.0))
+        self.assertEqual(jobs.volumes(json.dumps({"source": "loud"})), (0.2, 1.0))
+        self.assertEqual(jobs.volumes(json.dumps({"source": -1, "interp": float("nan")}).replace("NaN", "null")), (0.2, 1.0))
+        self.assertEqual(jobs.volumes("[]"), (0.2, 1.0))

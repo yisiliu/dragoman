@@ -47,7 +47,12 @@ def header(raw):
         return None, "size"
     if direction not in DIRECTIONS:
         return None, "direction"
-    return dict(name=name, size=size, direction=direction), None
+    head = dict(name=name, size=size, direction=direction)
+    if "glossary" in msg:   # the id of a kept glossary (glossaries.py); its terms are copied into the job by seal()
+        if not isinstance(msg["glossary"], str) or not ID.fullmatch(msg["glossary"]):
+            return None, "glossary"
+        head["glossary"] = msg["glossary"]
+    return head, None
 
 
 def room(size, free):
@@ -69,12 +74,26 @@ def folder_of(root, job):
     return os.path.join(root, job)
 
 
-def seal(folder, head):
-    """The upload is whole: from now on the folder is a job."""
+def seal(folder, head, terms=None):
+    """The upload is whole: from now on the folder is a job. terms: the [(source, target)] of the
+    glossary it was uploaded with, kept beside it - a retry reuses the transcript and the
+    translations it already has, so it must not see a glossary edited or deleted since."""
+    if terms:
+        with open(os.path.join(folder, "glossary.json"), "w", encoding="utf-8") as f:
+            json.dump(terms, f, ensure_ascii=False)
     tmp = os.path.join(folder, "job.json.part")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dict(head, created=int(time.time())), f, ensure_ascii=False)
     os.replace(tmp, os.path.join(folder, "job.json"))
+
+
+def terms(folder):
+    """The glossary kept with a job by seal(), or None."""
+    try:
+        with open(os.path.join(folder, "glossary.json"), encoding="utf-8") as f:
+            return [(str(s), str(t)) for s, t in json.load(f)] or None
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def _json(path):
@@ -102,7 +121,7 @@ def _ids(busy):
 
 def scan(root, busy=None):
     """-> what is on disk, newest first: [{"id", "name", "direction", "state": "done" |
-    "interrupted" | "running", "seconds", "when", "bytes", "silent"}]. Removes what an upload that
+    "interrupted" | "running", "seconds", "when", "bytes", "silent", "kind": "file" | "cast"}]. Removes what an upload that
     never finished left; `busy`: the id, or ids, being uploaded or worked on right now."""
     out, busy = [], _ids(busy)
     try:
@@ -119,10 +138,12 @@ def scan(root, busy=None):
                 shutil.rmtree(folder, ignore_errors=True)
             continue
         meta = _json(os.path.join(folder, "meta.json"))
+        if head.get("kind") == "cast" and meta is None and job not in busy:
+            continue   # a broadcast's record that its service did not live to finish: castrecord.recover's, not a job to retry
         state = "running" if job in busy else "done" if meta else "interrupted"
         out.append(dict(id=job, name=str(head.get("name", "")), direction=head.get("direction"), state=state,
                         seconds=(meta or {}).get("source_duration"), when=(meta or {}).get("finished") or head.get("created") or 0,
-                        bytes=_bytes(folder), silent=len((meta or {}).get("silent") or [])))
+                        bytes=_bytes(folder), silent=len((meta or {}).get("silent") or []), kind=head.get("kind") or "file"))
     return sorted(out, key=lambda j: j["when"], reverse=True)
 
 
@@ -153,6 +174,16 @@ def same_site(fetch_site):
     return fetch_site in (None, "same-origin", "none")
 
 
+def volumes(raw):
+    """The balance a video is exported at, from a file-export message -> (source, interp), each 0..1."""
+    try:
+        msg = json.loads(raw)
+        pair = [float(msg.get(k, d)) for k, d in (("source", 0.2), ("interp", 1.0))]
+    except (TypeError, ValueError, AttributeError):
+        return 0.2, 1.0
+    return tuple(min(1.0, max(0.0, v)) if v == v else d for v, d in zip(pair, (0.2, 1.0)))
+
+
 def file_command(raw):
     """A message on /control about files -> (verb, id or None) or None."""
     try:
@@ -164,8 +195,10 @@ def file_command(raw):
     what, job = msg.get("do"), msg.get("id")
     if what in ("file-cancel", "file-clear"):
         return what, None
-    if what in ("file-delete", "file-retry") and isinstance(job, str) and ID.fullmatch(job):
+    if what in ("file-delete", "file-retry", "file-export") and isinstance(job, str) and ID.fullmatch(job):
         return what, job
+    if what == "file-reveal":
+        return what, None
     return None
 
 

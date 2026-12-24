@@ -73,6 +73,7 @@ h1 em { font-style: italic; color: var(--seal); }
 .hear button[aria-pressed="true"] { color: var(--ink); border-color: var(--seal); }
 .hear button:disabled { opacity: 0.4; }
 .mic { display: flex; align-items: baseline; gap: 0.8rem; font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: -0.4rem 0 1.4rem; }
+.mic input { accent-color: var(--seal); margin: 0; align-self: center; }
 .mic select { font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.15rem 0.2rem; max-width: 22rem; }
 .cast { display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: clamp(1.2rem, 4vw, 3rem); align-items: center; margin: 0 0 clamp(1.4rem, 4vh, 2.4rem); }
 .cast .qr svg { width: 100%; height: auto; display: block; }
@@ -105,6 +106,31 @@ h1.name { overflow-wrap: anywhere; font-size: clamp(1.5rem, 3.4vw, 2.3rem); max-
 .takeaway .quiet { margin-left: 0; }
 .columns p[data-i] { cursor: pointer; transition: color 0.15s ease-out; }
 .columns p.now { color: var(--seal); }
+.terms { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1rem; font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: -0.4rem 0 1.4rem; }
+.terms .mic { margin: 0; }
+.terms .quiet { margin-left: 0; }
+.drop .terms { margin: 1.4rem 0 0; }
+.gname { font-family: var(--serif); font-size: clamp(1.5rem, 3.4vw, 2.3rem); color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0 0 0.2rem; width: min(100%, 24em); margin: 0 0 1.6rem; display: block; }
+.gname:focus, .grows input:focus { outline: none; border-color: var(--seal); }
+.gname::placeholder, .grows input::placeholder { color: var(--ink-3); font-style: italic; }
+.grows { display: grid; grid-template-columns: 1fr 1fr auto; gap: 0.15rem clamp(1rem, 3vw, 2.4rem); align-items: baseline; max-width: 60rem; border-top: 1px solid var(--rule); padding-top: 0.9rem; }
+.grows .label { padding-bottom: 0.4rem; }
+.grows input { font-family: var(--serif); font-size: 1.05rem; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.45rem 0; min-width: 0; width: 100%; }
+.gfind { margin-top: clamp(2rem, 5vh, 3.2rem); border-top: 1px solid var(--rule); padding-top: 1rem; max-width: 60rem; }
+.gfind .lede { margin: 0.9rem 0 1rem; }
+.gfind .drop { padding: clamp(1rem, 3vw, 2rem); margin-top: 0.9rem; display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 2rem; }
+.gfind .drop p { margin: 0; max-width: 30em; line-height: 1.6; color: var(--ink-2); }
+.gfind .ask2 { display: grid; grid-template-columns: 2fr 1fr auto; gap: 0.4rem clamp(1rem, 3vw, 2.4rem); align-items: baseline; }
+.gfind .ask2 input { font-family: var(--sans); font-size: 0.9rem; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.45rem 0; min-width: 0; }
+.gfind .ask2 input:focus { outline: none; border-color: var(--seal); }
+.gfind .ask2 .quiet, .gfind .file .quiet, .gfind .figures .quiet { margin-left: 0; }
+.gfind .shelf { margin-top: 0.9rem; }
+.gfind .shelf .facts { overflow-wrap: anywhere; }
+.gfind .bar { margin: 1rem 0 0.9rem; }
+@media (max-width: 34rem) { .gfind .ask2 { grid-template-columns: 1fr; } }
+.grows .does { font-family: var(--sans); font-size: 0.8rem; white-space: nowrap; min-width: 6.5em; text-align: right; }
+.grows .quiet { margin-left: 0.9rem; }
+@media (max-width: 34rem) { .grows { grid-template-columns: 1fr 1fr; } .grows .does { grid-column: 1 / -1; text-align: left; min-width: 0; } .grows .does:empty { display: none; } }
 
 footer { border-top: 1px solid var(--rule); padding-top: 0.9rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); }
 footer summary { cursor: pointer; width: fit-content; }
@@ -174,6 +200,7 @@ footer .quiet { margin-left: 0; }
           <button class="act" id="choose" data-t="fChoose"></button>
           <input type="file" id="picker" accept="audio/*,video/*,.mkv,.m4a,.flac,.ogg,.opus" hidden>
         </div>
+        <div id="terms-file"></div>
       </div>
       <p class="reason" id="ftrouble" hidden></p>
       <p class="notice" id="fbusy" hidden data-t="fBusyLive" style="margin-top:1.2rem"></p>
@@ -213,11 +240,44 @@ footer .quiet { margin-left: 0; }
       <div class="player" id="player"></div>
       <p class="notice" id="done-note" hidden></p>
       <label class="mix"><span data-t="mixSource"></span><input type="range" id="mix" min="0" max="1" step="0.05" value="0.8"><span data-t="mixInterp"></span></label>
-      <p class="takeaway"><a id="dl-audio" data-t="dlAudio"></a><a id="dl-src"></a><a id="dl-tgt"></a><button class="quiet" id="done-other" data-t="fAnother"></button></p>
+      <p class="notice" id="export-note" hidden style="margin-bottom:0.8rem"><span id="export-text"></span> <button class="quiet" id="export-reveal" data-t="exportReveal" hidden></button></p>
+      <p class="takeaway"><a id="dl-audio" data-t="dlAudio"></a><a id="dl-orig" data-t="dlOrig" hidden></a><a id="dl-src"></a><a id="dl-tgt"></a><a id="dl-text" data-t="dlText"></a><button class="quiet" id="dl-video" data-t="dlVideo" hidden></button><button class="quiet" id="done-other" data-t="fAnother"></button></p>
       <div class="columns">
         <div><span class="label" data-t="heard"></span><div class="text" id="f-src"></div></div>
         <div><span class="label" data-t="spoken"></span><div class="text" id="f-tgt"></div></div>
       </div>
+    </div>
+  </section>
+
+  <section id="v-terms" hidden>
+    <h1 data-t="gTitle"></h1>
+    <p class="lede" data-t="gBody"></p>
+    <input class="gname" id="g-name" maxlength="80" autocomplete="off" spellcheck="false">
+    <div class="grows" id="g-rows"></div>
+    <p class="figures" id="g-count" style="margin-top:1.2rem"></p>
+    <p class="reason" id="g-trouble" hidden></p>
+    <p style="margin-top:1.8rem"><button class="act" id="g-save" data-t="gSave"></button><button class="quiet" id="g-back"></button><button class="quiet" id="g-delete"></button></p>
+    <div class="gfind" id="g-find">
+      <span class="label" data-t="mLabel"></span>
+      <div id="m-setup" hidden>
+        <p class="lede" data-t="mNoModel"></p>
+        <div class="ask2"><input id="m-url" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:8080"><input id="m-model" autocomplete="off" spellcheck="false"><button class="quiet" id="m-save" data-t="gSave"></button></div>
+      </div>
+      <div id="m-idle" hidden>
+        <div class="drop" id="m-drop"><p data-t="mDrop"></p><button class="act" id="m-choose" data-t="mChoose"></button><input type="file" id="m-picker" multiple accept=".pdf,.pptx,.docx,.txt,.md,.srt,.zip" hidden></div>
+        <p class="notice" id="m-outside" hidden style="margin-top:0.9rem"></p>
+        <p class="file"><span id="m-now"></span> <button class="quiet" id="m-change" data-t="mChange"></button></p>
+      </div>
+      <div id="m-run" hidden>
+        <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="m-bar"><i></i></div>
+        <p class="figures"><span id="m-progress"></span> <button class="quiet" id="m-cancel" data-t="cancel" style="margin-left:1.2rem"></button></p>
+      </div>
+      <div id="m-found" hidden>
+        <p class="figures" style="margin-top:0.9rem"><span id="m-summary"></span> <button class="quiet" id="m-all" style="margin-left:1.2rem"></button><button class="quiet" id="m-again" data-t="mAgain" style="margin-left:1.2rem"></button></p>
+        <ul class="shelf" id="m-list"></ul>
+      </div>
+      <p class="reason" id="m-notes" hidden></p>
+      <p class="reason" id="m-trouble" hidden></p>
     </div>
   </section>
 
@@ -229,6 +289,13 @@ footer .quiet { margin-left: 0; }
       </div>
       <button class="act" id="go"></button>
     </div>
+    <div id="terms-main">
+      <div class="terms" id="terms">
+        <label class="mic"><span data-t="gLabel"></span><select id="gloss"></select></label>
+        <button class="quiet" id="gloss-edit"></button>
+        <span id="gloss-note"></span>
+      </div>
+    </div>
     <div class="ask" id="ask" hidden>
       <p data-t="headphones"></p>
       <button class="act" id="yes" data-t="headphonesYes"></button><button class="quiet" id="no" data-t="cancel"></button>
@@ -239,6 +306,7 @@ footer .quiet { margin-left: 0; }
     </div>
     <p class="notice" id="tabhint" hidden style="margin-bottom:1.2rem"></p>
     <label class="mic" id="microw" hidden><span data-t="micLabel"></span><select id="mics"></select></label>
+    <label class="mic" id="keeprow" hidden><input type="checkbox" id="keep"><span data-t="castKeep"></span></label>
     <div class="cast" id="castbox" hidden>
       <div class="qr" id="qr"></div>
       <div>
@@ -272,7 +340,7 @@ footer .quiet { margin-left: 0; }
 
 <script type="module">
 import { apply, baseName, canStart, canSwitch, clock, cueAt, duration, eta, fileView, hearing, human, jobEta, jobFraction, joined,
-         looksLikeVideo, merge, progress, view, volumes } from "./js/app-logic.js";
+         kept, looksLikeVideo, merge, pasted, progress, termsFor, transcript as asText, view, volumes } from "./js/app-logic.js";
 
 const zh = (navigator.language || "en").toLowerCase().startsWith("zh");
 document.documentElement.lang = zh ? "zh" : "en";
@@ -350,7 +418,10 @@ const T = {
   fFailedTitle: ["这个文件<em>没做成</em>", "That file <em>did not work</em>"],
   fAnother: ["换一个文件", "Another file"],
   mixSource: ["原声", "Original"], mixInterp: ["译音", "Interpretation"],
-  dlAudio: ["下载译音", "Download the interpretation"], dlSrt: ["字幕", "Subtitles"],
+  dlAudio: ["下载译音", "Download the interpretation"], dlSrt: ["字幕", "Subtitles"], dlOrig: ["原声", "The original sound"], dlVideo: ["导出视频", "Export the video"], exportReveal: ["在访达中显示", "Show in Finder"],
+  exporting: ["正在导出视频：画面不动，声音换成现在这个音量比例的混音，带两种字幕…", "Exporting the video: the picture as it is, the sound at the balance set here, both subtitles…"],
+  exportFailed: ["视频没有导出来", "The video could not be exported"], dlText: ["对照文字稿", "Transcript, both languages"],
+  castKeep: ["留一份记录：原声、译音和文字。广播结束后在“文件”里。", "Keep a record: the original, the interpretation and the text. It is under Files when the broadcast ends."],
   open: ["打开", "Open"], del: ["删除", "Delete"], delSure: ["确定删除？", "Delete for sure?"],
   unfinished: ["没做完", "Not finished"],
   pictureHint: ["把原来的视频再拖到这个页面上，就能看着画面听。", "Drop the original video on this page again to watch the picture with it."],
@@ -366,15 +437,55 @@ const T = {
   eTts: ["配音没有成功。", "The speech could not be made."],
   eModel: ["缺少翻译文件用的模型。", "A model that files need is missing."],
   eCancelled: ["已取消。", "Cancelled."],
+  gLabel: ["术语", "Terms"], gNone: ["不用", "None"], gEdit: ["编辑", "Edit"], gNew: ["新建一本", "New glossary"],
+  gTitle: ["这场会的<em>术语</em>", "This meeting's <em>terms</em>"],
+  gBody: ["人名、机构、产品、缩写、行话：最容易听错、也最需要固定译法的词。一行一条，两种语言各怎么说；同一本两个方向都能用。只填一边的，只在那一边是讲者的语言时帮识别。两种语言里写法一样的词（BERT）两边都要填。日常词不要放进来，它们会让识别在没人说的时候也听到。可以从表格里整块粘贴。改动从下一场开始生效。",
+          "Names, organisations, products, acronyms, jargon: the words most often misheard, and the ones whose translation must not vary. One a line, as it is said in each language; one glossary serves both directions. A term with one side only helps recognition when that side is the speaker's language. A word written the same in both (BERT) goes on both sides. Leave everyday words out: they get heard where nobody said them. A block copied from a spreadsheet can be pasted in. Changes apply from the next session."],
+  gName: ["这本术语的名字", "A name for this glossary"], gSave: ["保存", "Save"], gBack: ["返回", "Back"], gBackSure: ["不保存就返回？", "Leave without saving?"],
+  gDelete: ["删除这一本", "Delete this glossary"], gDeleteSure: ["确定删除？", "Delete for sure?"], gSame: ["两边一样", "Same in both"], gRemove: ["去掉", "Remove"],
+  gLost: ["连接断了，没有保存。", "The connection was lost; nothing was saved."], gFailed: ["没有存上：", "It could not be saved:"],
+  gGone: ["这本术语已经不在了（在别处删掉了？）。", "That glossary is no longer there (deleted elsewhere?)."],
+  gStale: ["它在别处被改过了。返回后重新打开，再改一次。", "It was changed elsewhere. Go back, open it again and redo the change."],
+  gNoName: ["先给它起个名字。", "Give it a name first."],
+  gSide: ["有一条太长（最长 80 个字符）或者带了换行。", "A term is too long (at most 80 characters) or has a line break in it."],
+  gMany: ["一本最多 200 条：再多对识别的影响没有量过。只留专名和行话。", "At most 200 terms: what more of them do to recognition was never measured. Keep names and jargon only."],
+  mLabel: ["从材料里找术语", "Find terms in the materials"],
+  mNoModel: ["Dragoman 自己不带读材料的大模型。这台电脑上有一个在运行的话（llama.cpp、Ollama、LM Studio 等，OpenAI 兼容的接口），把它的地址填在这里；模型名可以不填。不填地址也不影响手工填表和粘贴。",
+             "Dragoman ships no model for reading materials. If one runs on this computer (llama.cpp, Ollama, LM Studio…, an OpenAI-compatible interface), put its address here; the model's name is optional. Without one, typing and pasting terms work as before."],
+  mModel: ["模型名（可不填）", "Model name (optional)"],
+  mDrop: ["把这场会的材料拖到这里：PDF、PPT、Word、文本，或者把它们打成一个 zip。找到的词先列在下面，由你一条条收下。", "Drop the meeting's materials here: PDF, PowerPoint, Word, text, or a zip of them. What is found is listed below for you to accept, term by term."],
+  mChoose: ["选文件", "Choose files"], mChange: ["改地址", "Change the address"], mAgain: ["再找一次", "Look again"],
+  mOutside: ["注意：材料里的文字会发到这台电脑以外的", "Mind: the text of the materials will be sent off this computer, to"],
+  mBadUrl: ["这不是一个 http:// 或 https:// 的地址。", "That is not an http:// or https:// address."],
+  mAccept: ["收下", "Accept"], mBoth: ["两边都见于材料", "both sides are in the materials"], mSeen: ["见于材料", "in the materials"],
+  mZhGuess: ["中文是模型给的，材料里没有", "the Chinese is the model's own, not in the materials"], mEnGuess: ["英文是模型给的，材料里没有", "the English is the model's own, not in the materials"],
+  mTook: ["都收进上面的表里了。看一遍，再点保存。", "All of them are in the table above. Look them over, then save."],
+  mNone: ["没有找到可以当术语的词。", "Nothing that would make a term was found."],
+  mReading: ["正在读材料", "Reading the materials"], mSending: ["正在交出材料", "Handing over the materials"],
+  mRefused: { busy: ["Dragoman 正忙：同传、广播或文件翻译结束后再找。", "Dragoman is busy: look when the interpretation, broadcast or file is done."],
+              big: ["材料太大了（一共最多 200 MB，粘贴的文字最多 20 万字）。", "That is too much (200 MB of files in all, 200,000 characters of pasted text)."],
+              "no-model": ["还没有填大模型的地址。", "No model address has been given yet."],
+              upload: ["材料没交出去。", "The materials did not get through."],
+              read: ["读材料时出错了。", "Reading the materials failed."],
+              unreachable: ["那个地址上的模型没有应答。它在运行吗？地址和模型名对吗？", "The model at that address did not answer. Is it running? Are the address and the model's name right?"],
+              cancelled: ["已取消。", "Cancelled."], what: ["没有可以读的材料。", "There was nothing to read."] },
+  mWhy: { kind: ["不是能读的格式", "not a format that is read"], old: ["是旧格式（.doc / .ppt / .xls），请另存为新格式", "an old format (.doc / .ppt / .xls): save it in the new one"],
+          damaged: ["打不开或已损坏", "damaged or unreadable"], empty: ["里面没有文字（是扫描件？）", "has no text in it (a scan?)"], big: ["解开后太大", "too big once unpacked"],
+          many: ["里面的文件太多，只读了前 200 个", "holds too many files: the first 200 were read"], nested: ["是压缩包里的压缩包，没有打开", "an archive inside an archive: not opened"],
+          locked: ["有密码", "is locked with a password"], pdf: ["这台电脑上没有读 PDF 的组件", "no PDF reader is installed here"], budget: ["前面的材料已经够多，没有读它", "not read: enough text came before it"] },
+  busyExtract: ["正在从材料里找术语，做完才能开始。", "Terms are being looked for in materials. Start when that is done."],
+  eGlossary: ["选的那本术语已经不在了。换一本，或者选“不用”。", "The glossary that was chosen is no longer there. Pick another, or None."],
   eCrashed: ["中途出错了。可以再试一次；已经听写和翻译好的不用重来。", "Something went wrong part-way. Try again; what was heard and translated is kept."],
 };
 const t = (k) => T[k][zh ? 0 : 1];
+const t2 = (table, k) => (T[table][k] || [k, k])[zh ? 0 : 1];
 for (const el of document.querySelectorAll("[data-t]")) el.innerHTML = t(el.dataset.t);
 const $ = (id) => document.getElementById(id);
 const dirButtons = [...document.querySelectorAll("#pair button")];
 dirButtons[0].textContent = t("en"); dirButtons[1].textContent = t("zhDir");
 
 const q = new URLSearchParams(location.search);
+const demo = q.get("demo");   // ?demo=...: the faces of the page, without a service behind it (below)
 const ua = navigator.userAgent;
 $("browser").hidden = /Chrome\//.test(ua) && !/OPR\//.test(ua);
 
@@ -392,6 +503,8 @@ async function listMics() {
   $("mics").value = found.some((d) => d.deviceId === wanted) ? wanted : "";
 }
 $("mics").onchange = () => localStorage.setItem("mic", $("mics").value);
+$("keep").checked = localStorage.getItem("keep") !== "0";
+$("keep").onchange = () => localStorage.setItem("keep", $("keep").checked ? "1" : "0");
 if (navigator.mediaDevices) { listMics(); navigator.mediaDevices.ondevicechange = listMics; }
 let mode = "live", uploading = null, opened = null, local = null, fileTrouble = "", watching = null, opening = null;
 const fdirButtons = [...document.querySelectorAll("#fpair button")];
@@ -407,6 +520,14 @@ function twice(button, label, sure, act) {
   };
 }
 const tell = (msg) => control && control.send(JSON.stringify(msg));
+let gloss = localStorage.getItem("glossary") || "";   // the glossary the next session starts with, if it is still there:
+// asked each time, never cleared - right after a save the list that has it has not arrived yet.
+// A broadcast found running has the one it was started with, for as long as this page is its source.
+const chosen = () => {
+  const want = live && live.cast ? live.cast.glossary || "" : gloss;
+  return state && (state.glossaries || []).some((g) => g.id === want) ? want : "";
+};
+let editing = null;   // the glossary being edited: { id, name, based, rows, ws, dirty, trouble, loading, saving }
 let session = "idle", direction = "en", asked = false, live = null;
 let transcript = { heard: [], partial: "", spoken: [] }, breaks = [];
 const samples = [];
@@ -415,9 +536,11 @@ const stats = { final: 0, interp: 0, last: "", chunks: 0, peak: 0, frames: 0 };
 function render() {
   const v = view(state, connected);
   for (const name of ["loading", "gone", "setup", "installing", "failed"]) $("v-" + name).hidden = name !== v;
-  $("modes").hidden = v !== "main";
-  $("v-main").hidden = v !== "main" || mode === "file";
-  $("v-file").hidden = v !== "main" || mode !== "file";
+  const ed = v === "main" && !!editing;   // the editor takes the place of whatever mode is shown
+  $("v-terms").hidden = !ed;
+  $("modes").hidden = v !== "main" || ed;
+  $("v-main").hidden = v !== "main" || mode === "file" || ed;
+  $("v-file").hidden = v !== "main" || mode !== "file" || ed;
   for (const b of $("modes").children) {
     b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
     // microphone and computer sound are one session: no changing horses while it runs
@@ -451,6 +574,8 @@ function render() {
   }
   const playing = v === "main" && mode === "file" && fileView(state, { uploading: !!uploading, opened: opened && opened.id }) === "done";
   if (opened && !playing) for (const m of [...$("player").querySelectorAll("video, audio"), opened.follow]) if (m) m.pause();   // nothing plays unseen
+  if (ed) return renderTerms();
+  if (v === "main") renderPicker();
   if (v === "main" && mode === "file") renderFile();
   if (v === "main" && mode !== "file") {
     const tab = mode === "tab";
@@ -462,6 +587,7 @@ function render() {
     const ending = castClosing || state.cast === "ending";
     const again = cast && session === "idle" && state.cast === "lost" && !ending;   // a broadcast waiting for its sound
     $("microw").hidden = !(cast && session === "idle");
+    $("keeprow").hidden = !(cast && session === "idle" && !state.cast);   // decided when a broadcast starts, not when its microphone comes back
     $("castbox").hidden = !(cast && mine && live.cast);
     if (mine && live.cast) $("castcount").textContent = zh ? `${live.count || 0} 人在听` : `${live.count || 0} listening`;
     const note = !(cast && !mine && session === "idle") ? "" : ending ? t("castEnding") : { lost: t("castLost"), on: t("castElsewhere") }[state.cast] || "";
@@ -474,22 +600,211 @@ function render() {
     go.hidden = session === "asking";
     $("ask").hidden = session !== "asking";
     for (const b of dirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = !canSwitch(session) || mine || (cast && !!state.cast); }
-    const why = { live: "busyLive", room: "busyRoom" }[state.busy] || "busyFile";
+    const why = { live: "busyLive", room: "busyRoom", extract: "busyExtract" }[state.busy] || "busyFile";
     const held = session === "idle" && state.busy && !(cast && state.busy === "room") ? t(why) : "";
     if (held) trouble(held);
-    else if ([t("busyFile"), t("busyLive"), t("busyRoom")].includes($("trouble").textContent)) trouble("");
+    else if ([t("busyFile"), t("busyLive"), t("busyRoom"), t("busyExtract")].includes($("trouble").textContent)) trouble("");
     paint();
   }
+}
+
+// ---- the glossary of the next session: one control, standing wherever the mode has its direction ----
+function renderPicker() {
+  const slot = $(mode === "file" ? "terms-file" : "terms-main");
+  if ($("terms").parentElement !== slot) slot.append($("terms"));
+  const list = state.glossaries || [];
+  const sel = $("gloss"), have = JSON.stringify(list.map((g) => [g.id, g.name, g.terms]));
+  if (sel.dataset.have !== have) {   // not on every render: an open list would close
+    sel.dataset.have = have;
+    sel.replaceChildren(new Option(t("gNone"), ""), ...list.map((g) => new Option(g.name, g.id)));
+  }
+  sel.value = chosen();
+  sel.disabled = session !== "idle" || (mode === "cast" && !!state.cast);   // a session keeps the terms it started with
+  $("gloss-edit").textContent = t(chosen() ? "gEdit" : "gNew");
+  $("gloss-edit").disabled = session !== "idle";
+  const g = list.find((x) => x.id === chosen());
+  let note = "";
+  if (g) {
+    const u = termsFor(g, direction, mode === "file"), way = t(direction === "zh" ? "zhDir" : "en");
+    note = zh ? `${u.all} 条` + (u.usable < u.all ? `，${way}用得上 ${u.usable} 条` : "") + (u.prompted !== null ? `；听写的提示放得下前 ${u.prompted} 条，翻译用得上全部` : "")
+              : `${u.all} term${u.all === 1 ? "" : "s"}` + (u.usable < u.all ? `, ${u.usable} usable for ${way}` : "") + (u.prompted !== null ? `; the first ${u.prompted} fit the recognizer's prompt, translation uses all` : "");
+  }
+  $("gloss-note").textContent = note;
+}
+
+function wire(ed, first) {
+  const ws = ed.ws = new WebSocket(`ws://${location.host}/glossary`);
+  ws.onopen = () => { if (first) ws.send(JSON.stringify(first)); };
+  ws.onmessage = (e) => {
+    if (editing !== ed) return;
+    const m = JSON.parse(e.data), f = ed.find;
+    if (m.kind === "settings") { f.cfg = m; f.setup = false; f.trouble = ""; return renderTerms(); }
+    if (m.kind === "go") { f.stage = "send"; return piece(ed, m.file, 0); }
+    if (m.kind === "got") { f.sent = f.files.slice(0, m.file).reduce((n, x) => n + x.size, 0) + m.bytes; if (m.bytes < f.files[m.file].size) piece(ed, m.file, m.bytes); return renderTerms(); }
+    if (m.kind === "progress") { f.stage = m.stage; f.done = m.done || 0; f.total = m.total || 0; return renderTerms(); }
+    if (m.kind === "candidates") { Object.assign(f, { phase: "found", terms: m.terms, notes: m.notes, cut: m.cut, failed: m.failed }); return renderTerms(); }
+    if (m.kind === "refused" && m.do === "settings") { f.trouble = t("mBadUrl"); return renderTerms(); }
+    if (m.kind === "refused" && m.do === "extract") { f.phase = "idle"; f.trouble = t2("mRefused", m.code) + (m.code === "busy" || !m.detail ? "" : ` ${m.detail}`); return renderTerms(); }
+    ed.saving = false;
+    if (m.kind === "glossary") { ed.name = m.name; ed.based = m.updated; ed.rows = [...m.terms, { en: "", zh: "" }]; ed.loading = false; drawTerms(); }
+    else if (m.kind === "saved") { gloss = m.id; localStorage.setItem("glossary", gloss); return closeTerms(); }
+    else if (m.kind === "deleted") { if (gloss === m.id) gloss = ""; return closeTerms(); }
+    else if (m.kind === "refused") ed.trouble = m.code === "failed" ? `${t("gFailed")} ${m.detail || ""}` : t({ gone: "gGone", stale: "gStale", name: "gNoName", side: "gSide", many: "gMany" }[m.code] || "gLost");
+    render();
+  };
+  ws.onclose = () => {
+    if (editing !== ed || ed.ws !== ws) return;
+    if (ed.find.phase === "run") { ed.find.phase = "idle"; ed.find.trouble = t2("mRefused", "upload"); }
+    if (ed.saving || ed.loading) { ed.saving = false; ed.trouble = t("gLost"); }
+    render();
+  };
+}
+// the socket of an editor left open for an hour may be gone: what is sent then goes over a new one
+function gsend(ed, msg) {
+  if (ed.ws && ed.ws.readyState === WebSocket.OPEN) return ed.ws.send(JSON.stringify(msg));
+  if (ed.ws && ed.ws.readyState === WebSocket.CONNECTING) return ed.ws.addEventListener("open", () => ed.ws.send(JSON.stringify(msg)), { once: true });
+  wire(ed, msg);
+}
+
+// ---- terms out of the meeting's materials: the files go to the service, candidates come back ----
+async function piece(ed, i, from) {
+  const file = ed.find.files[i];
+  try { ed.ws.send(await file.slice(from, from + (1 << 20)).arrayBuffer()); }
+  catch { ed.find.phase = "idle"; ed.find.trouble = t("upRead"); ed.ws.close(); renderTerms(); }
+}
+
+function findTerms(files) {
+  const ed = editing, f = ed.find;
+  files = files.filter((x) => x.size);
+  if (!files.length || f.phase === "run" || !(f.cfg && f.cfg.llm_url)) return;
+  Object.assign(f, { phase: "run", files, sent: 0, size: files.reduce((n, x) => n + x.size, 0), stage: "send", done: 0, total: 0, terms: [], notes: [], cut: false, failed: 0, trouble: "", took: false });
+  gsend(ed, { do: "extract", files: files.map((x) => ({ name: x.name.slice(0, 255), size: x.size })) });
+  renderTerms();
+}
+
+// accepted: a row of the table like any other, to be looked at and saved by the person
+function accept(c) {
+  const ed = editing, rows = ed.rows;
+  if (!rows.some((r) => r.en.trim() === c.en && r.zh.trim() === c.zh)) rows.splice(rows.length - 1, 0, { en: c.en, zh: c.zh });
+  ed.find.terms = ed.find.terms.filter((x) => x !== c); ed.find.took = true;
+  ed.dirty = true;
+}
+// a translation the materials do not have is the model's word alone: never taken in bulk
+const fromMaterials = (c) => (!c.en || c.seen.includes("en")) && (!c.zh || c.seen.includes("zh"));
+
+function renderFind() {
+  const f = editing.find, has = !!(f.cfg && f.cfg.llm_url), setup = f.phase !== "run" && (f.setup || (f.cfg && !has));
+  $("m-setup").hidden = !setup;
+  $("m-idle").hidden = !(has && !setup && f.phase === "idle");
+  $("m-run").hidden = f.phase !== "run";
+  $("m-found").hidden = f.phase !== "found";
+  $("m-model").placeholder = t("mModel");
+  if (has) {
+    $("m-now").textContent = [f.cfg.llm_url, f.cfg.llm_model].filter(Boolean).join(" · ");
+    $("m-outside").textContent = f.cfg.outside ? `${t("mOutside")} ${f.cfg.outside}` : ""; $("m-outside").hidden = !f.cfg.outside;
+  }
+  if (f.phase === "run") {
+    const asking = f.stage === "ask" && f.total, frac = asking ? f.done / f.total : f.stage === "send" && f.size ? 0.1 * f.sent / f.size : 0.1;
+    $("m-bar").firstElementChild.style.transform = `scaleX(${frac})`;
+    $("m-progress").textContent = asking ? (zh ? `正在问模型：第 ${Math.min(f.done + 1, f.total)} 段，共 ${f.total} 段` : `Asking the model: piece ${Math.min(f.done + 1, f.total)} of ${f.total}`)
+      : t(f.stage === "send" ? "mSending" : "mReading");
+  }
+  if (f.phase === "found") {
+    const safe = f.terms.filter(fromMaterials);
+    $("m-summary").textContent = f.terms.length ? (zh ? `找到 ${f.terms.length} 条` : `${f.terms.length} found`) : t(f.took ? "mTook" : "mNone");
+    $("m-all").hidden = !safe.length;
+    $("m-all").textContent = zh ? `收下见于材料的 ${safe.length} 条` : `Accept the ${safe.length} that are in the materials`;
+    $("m-all").onclick = () => { safe.forEach(accept); drawTerms(); renderTerms(); };
+    $("m-list").replaceChildren(...f.terms.map((c) => {
+      const li = el("li"), does = el("span", "does"), take = el("button", "quiet", t("mAccept"));
+      const whose = c.seen.length === 2 ? t("mBoth") : c.zh && !c.seen.includes("zh") ? t("mZhGuess") : c.en && !c.seen.includes("en") ? t("mEnGuess") : t("mSeen");
+      take.onclick = () => { accept(c); drawTerms(); renderTerms(); };
+      does.append(take);
+      li.append(el("span", "name", [c.en, c.zh].filter(Boolean).join("  ·  ")), does, el("span", "facts", [`${c.count}×`, whose, c.where].filter(Boolean).join(" · ")));
+      return li;
+    }));
+  }
+  const notes = [...f.notes.map((n) => `${n.name}: ${t2("mWhy", n.why)}`),
+                 ...(f.cut ? [zh ? "材料太长，只读了前 20 万字。" : "The materials are long: the first 200,000 characters were read."] : []),
+                 ...(f.failed ? [zh ? `有 ${f.failed} 段模型没有答上来。` : `The model gave no answer for ${f.failed} piece(s).`] : [])];
+  $("m-notes").textContent = f.phase === "found" ? notes.join("\n") : ""; $("m-notes").hidden = !$("m-notes").textContent;
+  $("m-trouble").textContent = f.trouble; $("m-trouble").hidden = !f.trouble;
+}
+
+function openTerms(id) {
+  editing = { id: id || null, name: "", based: null, rows: [{ en: "", zh: "" }], ws: null, dirty: false, trouble: "", loading: !!id, saving: false,
+              find: { phase: "idle", cfg: null, setup: false, files: [], sent: 0, size: 0, stage: "", done: 0, total: 0, terms: [], notes: [], cut: false, failed: 0, trouble: "" } };
+  if (!demo) { wire(editing, id ? { do: "get", id } : null); gsend(editing, { do: "settings" }); }
+  drawTerms(); render();
+  if (!id) $("g-name").focus();
+}
+
+function closeTerms() {
+  const ed = editing; editing = null;
+  if (ed && ed.ws) ed.ws.close();
+  delete $("g-back").dataset.sure;
+  render();
+}
+
+function rowEls(row) {
+  const ed = editing, cells = ["en", "zh"].map((side) => {
+    const input = el("input");
+    input.value = row[side]; input.maxLength = 80; input.spellcheck = false; input.autocomplete = "off"; input.lang = side;
+    input.setAttribute("aria-label", side === "en" ? "English" : "中文");
+    input.oninput = () => {
+      row[side] = input.value; ed.dirty = true; ed.trouble = "";
+      if (ed.rows[ed.rows.length - 1] === row && (row.en || row.zh)) { const next = { en: "", zh: "" }; ed.rows.push(next); $("g-rows").append(...rowEls(next)); }
+      mark(); renderTerms();
+    };
+    input.onpaste = (e) => {   // a block from a spreadsheet: rows of it, in place of this one if it is empty
+      const text = e.clipboardData.getData("text");
+      if (!/[\t\n]/.test(text.trim())) return;
+      e.preventDefault();
+      const at = ed.rows.indexOf(row), empty = !row.en && !row.zh;
+      ed.rows.splice(empty ? at : at + 1, empty && at < ed.rows.length - 1 ? 1 : 0, ...pasted(text));
+      ed.dirty = true; drawTerms(); renderTerms();
+    };
+    return input;
+  });
+  const does = el("span", "does"), same = el("button", "quiet", t("gSame")), gone = el("button", "quiet", t("gRemove"));
+  same.onclick = () => { row.en = row.zh = row.en || row.zh; ed.dirty = true; drawTerms(); renderTerms(); };
+  gone.onclick = () => { ed.rows.splice(ed.rows.indexOf(row), 1); if (!ed.rows.length) ed.rows.push({ en: "", zh: "" }); ed.dirty = true; drawTerms(); renderTerms(); };
+  const mark = () => { same.hidden = !!row.en === !!row.zh; gone.hidden = !(row.en || row.zh); };
+  mark();
+  does.append(same, gone);
+  return [...cells, does];
+}
+
+function drawTerms() {
+  $("g-rows").replaceChildren(el("span", "label", "English"), el("span", "label", "中文"), el("span"), ...editing.rows.flatMap(rowEls));
+}
+
+function renderTerms() {
+  const ed = editing, n = kept(ed.rows).length;
+  if ($("g-name").value !== ed.name) $("g-name").value = ed.name;
+  $("g-name").placeholder = t("gName");
+  $("g-count").textContent = zh ? `${n} 条，最多 200 条` : `${n} term${n === 1 ? "" : "s"} of at most 200`;
+  const why = ed.trouble || (n > 200 ? t("gMany") : "");
+  $("g-trouble").textContent = why; $("g-trouble").hidden = !why;
+  $("g-save").disabled = ed.loading || ed.saving || n > 200;
+  $("g-delete").hidden = !ed.id;
+  if (!$("g-back").dataset.sure) $("g-back").textContent = t("gBack");
+  renderFind();
 }
 
 function renderFile() {
   const fv = fileView(state, { uploading: !!uploading, opened: opened && opened.id });
   for (const name of ["notready", "empty", "upload", "run", "failed", "done"]) $("f-" + name).hidden = name !== fv;
+  const ex = state.export && opened && state.export.id === opened.id ? state.export : null;   // the video being written for what is open
+  $("export-note").hidden = !ex;
+  if (ex) $("export-text").textContent = ex.state === "running" ? t("exporting") : ex.state === "done" ? (zh ? `已存到“下载”文件夹：${ex.name}` : `Saved to Downloads: ${ex.name}`) : `${t("exportFailed")}${ex.error ? `（${ex.error}）` : ""}`;
+  $("export-reveal").hidden = !(ex && ex.state === "done");
+  $("dl-video").disabled = !!(state.export && state.export.state === "running");
   if (fv === "empty") {
     const free = !state.busy && state.phase === "ready";
     $("choose").disabled = !free;
-    $("fbusy").hidden = !["live", "room"].includes(state.busy);
-    $("fbusy").textContent = t(state.busy === "room" ? "busyRoom" : "fBusyLive");
+    $("fbusy").hidden = !["live", "room", "extract"].includes(state.busy);
+    $("fbusy").textContent = t({ room: "busyRoom", extract: "busyExtract" }[state.busy] || "fBusyLive");
     $("ftrouble").textContent = fileTrouble; $("ftrouble").hidden = !fileTrouble;
     for (const b of fdirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = session !== "idle"; }
     const shelf = $("shelf");
@@ -569,7 +884,7 @@ function closeJob() {
   for (const m of $("player").querySelectorAll("video, audio")) m.pause();
   if (opened.follow) opened.follow.pause();
   $("player").replaceChildren();
-  URL.revokeObjectURL(opened.interp); URL.revokeObjectURL(opened.lead);
+  URL.revokeObjectURL(opened.interp); URL.revokeObjectURL(opened.lead); URL.revokeObjectURL(opened.text);
   opened = null;
 }
 
@@ -622,6 +937,13 @@ function build(base) {
   link($("dl-audio"), o.interp, `${stem}.interp.m4a`);
   link($("dl-src"), base + "source.srt", `${stem}.${meta.direction}.srt`, `${t("dlSrt")} · ${meta.direction === "zh" ? "中文" : "English"}`);
   link($("dl-tgt"), base + "interp.srt", `${stem}.${meta.target}.srt`, `${t("dlSrt")} · ${meta.target === "zh" ? "中文" : "English"}`);
+  $("dl-video").hidden = !(meta.video || o.picture || (meta.video === undefined && meta.kind !== "cast" && looksLikeVideo(name)));
+  $("dl-video").onclick = () => { const v = volumes(+$("mix").value); tell({ do: "file-export", id: o.id, source: v.source, interp: v.interp }); };
+  $("dl-orig").hidden = meta.kind !== "cast";   // of a file the person has the original; of a broadcast only we do
+  link($("dl-orig"), base + "source.m4a", `${stem}.source.m4a`);
+  URL.revokeObjectURL(o.text);
+  o.text = URL.createObjectURL(new Blob([asText(meta.sentences)], { type: "text/plain;charset=utf-8" }));
+  link($("dl-text"), o.text, `${stem}.txt`);
   if (meta.silent && meta.silent.length) {
     $("done-note").textContent = zh ? `有 ${meta.silent.length} 句没有配上音，字幕里有。` : `${meta.silent.length} sentence(s) have no speech; they are in the subtitles.`;
     $("done-note").hidden = false;
@@ -638,13 +960,13 @@ function upload(file) {
     try { ws.send(await file.slice(from, from + (1 << 20)).arrayBuffer()); }
     catch { fileTrouble = t("upRead"); ws.close(); }
   };
-  ws.onopen = () => ws.send(JSON.stringify({ name: file.name.slice(0, 255), size: file.size, direction }));
+  ws.onopen = () => ws.send(JSON.stringify({ name: file.name.slice(0, 255), size: file.size, direction, ...(chosen() ? { glossary: chosen() } : {}) }));
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.kind === "go") { local = { id: m.id, file }; watching = m.id; piece(0); }
     else if (m.kind === "got") { up.sent = m.bytes; if (m.bytes < file.size) piece(m.bytes); }
     else if (m.kind === "done") { up.done = true; }
-    else if (m.kind === "error") fileTrouble = m.code === "disk" ? t("eDisk") : m.text || t("upLost");
+    else if (m.kind === "error") fileTrouble = m.code === "disk" ? t("eDisk") : m.code === "glossary" ? t("eGlossary") : m.text || t("upLost");
     render();
   };
   ws.onclose = () => {
@@ -743,8 +1065,9 @@ async function start() {
     capture.close(); out.close();
     session = "idle"; trouble(`${t("noStart")} ${e.message || e}`); render(); return;
   }
+  const terms = chosen() ? `&glossary=${chosen()}` : "";
   // a broadcast: the same microphone to another socket, and nothing comes back to be played here
-  const ws = new WebSocket(source === "cast" ? `ws://${location.host}/room?direction=${direction}` : `ws://${location.host}/live?direction=${direction}&layout=mono&voices=pool`);
+  const ws = new WebSocket(source === "cast" ? `ws://${location.host}/room?direction=${direction}${$("keep").checked ? "" : "&record=0"}${terms}` : `ws://${location.host}/live?direction=${direction}&layout=mono&voices=pool${terms}`);
   ws.binaryType = "arraybuffer";
   const mic = new AudioWorkletNode(capture, "capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
   capture.createMediaStreamSource(stream).connect(mic);
@@ -780,9 +1103,9 @@ async function start() {
     if (ev.kind === "stats") { if (live.count === ev.listeners) return; live.count = ev.listeners; }
     else if (ev.kind === "ready") {
       live.ready = true; session = "running"; live.route();
-      if (source === "cast") { live.cast = ev; direction = ev.direction; $("qr").innerHTML = ev.qr; $("addr").textContent = ev.address; }   // the code is drawn by our own service
+      if (source === "cast") { live.cast = ev; direction = ev.direction;  $("qr").innerHTML = ev.qr; $("addr").textContent = ev.address; }   // the code is drawn by our own service
     }
-    else if (ev.kind === "error") trouble(ev.text);
+    else if (ev.kind === "error") trouble(ev.code === "glossary" ? t("eGlossary") : ev.text);
     else if (ev.kind === "direction") direction = ev.direction;
     else {
       transcript = apply(transcript, ev);
@@ -822,7 +1145,34 @@ for (const b of $("modes").children) b.onclick = () => {
   if (session === "asking") session = "idle";   // the question is on the page being left
   mode = b.dataset.mode; if (session === "idle") trouble(""); render();
 };
+$("gloss").onchange = () => { gloss = $("gloss").value; localStorage.setItem("glossary", gloss); render(); };
+$("gloss-edit").onclick = () => openTerms(chosen());
+$("g-name").oninput = () => { editing.name = $("g-name").value; editing.dirty = true; editing.trouble = ""; renderTerms(); };
+$("g-save").onclick = () => {
+  const ed = editing;
+  if (!ed.name.trim()) { ed.trouble = t("gNoName"); $("g-name").focus(); return renderTerms(); }
+  ed.saving = true; ed.trouble = "";
+  gsend(ed, { do: "put", name: ed.name.trim(), terms: kept(ed.rows), ...(ed.id ? { id: ed.id, based: ed.based } : {}) });
+  renderTerms();
+};
+$("g-back").onclick = () => {   // asked twice, but only when something would be lost
+  const b = $("g-back");
+  if (editing.dirty && !b.dataset.sure) {
+    b.dataset.sure = "1"; b.textContent = t("gBackSure");
+    setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = t("gBack"); } }, 4000);
+    return;
+  }
+  closeTerms();
+};
+twice($("g-delete"), t("gDelete"), t("gDeleteSure"), () => gsend(editing, { do: "delete", id: editing.id }));
+$("m-save").onclick = () => gsend(editing, { do: "settings", llm_url: $("m-url").value, llm_model: $("m-model").value });
+$("m-change").onclick = () => { const f = editing.find; f.setup = true; $("m-url").value = f.cfg.llm_url; $("m-model").value = f.cfg.llm_model; renderTerms(); $("m-url").focus(); };
+$("m-choose").onclick = () => $("m-picker").click();
+$("m-picker").onchange = () => { const files = [...$("m-picker").files]; $("m-picker").value = ""; findTerms(files); };
+$("m-cancel").onclick = () => gsend(editing, { do: "cancel" });
+$("m-again").onclick = () => { editing.find.phase = "idle"; renderTerms(); };
 $("castend").onclick = () => tell({ do: "cast-stop" });
+$("export-reveal").onclick = () => tell({ do: "file-reveal" });
 for (const b of $("hear").querySelectorAll("button")) b.onclick = () => { hear = b.dataset.hear; localStorage.setItem("hear", hear); if (live) live.route(); render(); };
 for (const b of fdirButtons) b.onclick = () => { direction = b.dataset.dir; render(); };
 $("choose").onclick = () => $("picker").click();
@@ -834,13 +1184,18 @@ $("fail-other").onclick = () => tell({ do: "file-clear" });
 $("fail-copy").onclick = async () => { await navigator.clipboard.writeText(JSON.stringify({ job: state.job, browser: ua }, null, 2)); $("fail-copy").textContent = t("copied"); };
 $("done-other").onclick = () => { const id = opened && opened.id; closeJob(); if (state.job && state.job.id === id) tell({ do: "file-clear" }); render(); };
 // a file let go anywhere on the page must not make the browser leave it for that file
-addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
-addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
-addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); dropped(e.dataTransfer && e.dataTransfer.files[0]); });
+const dropAt = () => $(editing ? "m-drop" : "drop");   // in the editor a file let go is material for terms
+addEventListener("dragover", (e) => { e.preventDefault(); dropAt().classList.add("over"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) dropAt().classList.remove("over"); });
+addEventListener("drop", (e) => {
+  e.preventDefault(); dropAt().classList.remove("over");
+  if (editing) findTerms([...((e.dataTransfer && e.dataTransfer.files) || [])]); else dropped(e.dataTransfer && e.dataTransfer.files[0]);
+});
 addEventListener("beforeunload", (e) => { if (uploading) e.preventDefault(); });
 setInterval(() => { if (state && state.job && state.job.state === "running" && connected) { state.job.elapsed += 1; if (state.job.stage_elapsed != null) state.job.stage_elapsed += 1; if (mode === "file") render(); } }, 1000);
 $("copy").onclick = async () => {
-  await navigator.clipboard.writeText(JSON.stringify({ state, browser: ua }, null, 2));
+  const { glossaries, ...rest } = state || {};   // what the meetings are called is nobody's diagnostics
+  await navigator.clipboard.writeText(JSON.stringify({ state: rest, browser: ua }, null, 2));
   $("copy").textContent = t("copied");
 };
 $("go").onclick = () => {
@@ -859,10 +1214,26 @@ for (const b of dirButtons) b.onclick = () => {
 const id = fetch("/id").then((r) => r.json()).catch(() => ({}));
 id.then((x) => { $("models").textContent = x.models || ""; });
 
-// ?demo=setup|installing|failed|main|gone, and file-empty|file-upload|file-run|file-failed|file-done:
-// the faces of the page, without a service behind it
-const demo = q.get("demo");
-if (demo && demo.startsWith("file-")) {
+// ?demo=setup|installing|failed|main|gone|cast|terms (terms&pick=1: the picker), and
+// file-empty|file-upload|file-run|file-failed|file-done
+if (demo === "terms") {
+  connected = true;
+  state = { phase: "ready", glossaries: [{ id: "a", name: "ACL 2026 · 讲座", terms: 5, usable: { en: { terms: 4, prompt: 4 }, zh: { terms: 4, prompt: 4 } } }] };
+  gloss = "a";
+  if (!q.get("pick")) {
+    openTerms("a");
+    Object.assign(editing, { name: "ACL 2026 · 讲座", loading: false, rows: [{ en: "named entity recognition", zh: "命名实体识别" }, { en: "KinyaBERT", zh: "" },
+      { en: "BiLSTM-CRF", zh: "BiLSTM-CRF" }, { en: "", zh: "周家伟" }, { en: "byte pair encoding", zh: "字节对编码" }, { en: "", zh: "" }] });
+    editing.find.cfg = { llm_url: "http://127.0.0.1:8089", llm_model: "qwen3.5-35b", outside: null };
+    if (q.get("found")) Object.assign(editing.find, { phase: "found", cut: false, failed: 0, notes: [{ name: "附录.doc", why: "old" }, { name: "合影.pdf", why: "empty" }], terms: [
+      { en: "Kinyarwanda", zh: "卢旺达语", count: 14, seen: ["en", "zh"], where: "paper.pdf: a morphologically rich language such as Kinyarwanda, where" },
+      { en: "morphological analyzer", zh: "形态分析器", count: 6, seen: ["en"], where: "paper.pdf: we use a morphological analyzer to segment" },
+      { en: "GLUE", zh: "", count: 3, seen: ["en"], where: "slides.pptx: results on the translated GLUE benchmark" }] });
+    if (q.get("found") === "run") Object.assign(editing.find, { phase: "run", stage: "ask", done: 3, total: 12 });
+    drawTerms();
+  }
+  render();
+} else if (demo && demo.startsWith("file-")) {
   connected = true; mode = "file";
   const shelf = [{ id: "a", name: "季度汇报 Q3 review.mp4", state: "done", seconds: 3460, when: 1797000000, bytes: 1.24e9, silent: 0 },
                  { id: "b", name: "interview-raw.m4a", state: "interrupted", seconds: null, when: 1796900000, bytes: 48e6, silent: 0 }];
@@ -909,6 +1280,7 @@ if (q.get("e2e") === "tab" && (await id).e2e) {   // bench/tab_e2e.py clicks Sta
 }
 if (["en", "zh"].includes(q.get("e2e")) && (await id).e2e) {
   direction = q.get("e2e"); asked = true;
+  if (q.get("glossary")) gloss = q.get("glossary");   // a kept glossary's id: the session starts with it
   if (q.get("mode") === "cast") mode = "cast";   // the same, as a broadcast: the page brings the fake microphone to /room
   const secs = +(q.get("secs") || 60);
   const wait = setInterval(() => {
@@ -919,7 +1291,7 @@ if (["en", "zh"].includes(q.get("e2e")) && (await id).e2e) {
       if (session !== "running") return;
       clearInterval(began);
       setTimeout(() => {
-        console.log("E2E " + JSON.stringify({ ...stats, heard: transcript.heard, cast: !!(live && live.cast && $("qr").firstElementChild && !$("castbox").hidden) }));
+        console.log("E2E " + JSON.stringify({ ...stats, heard: transcript.heard, spoken: transcript.spoken, glossary: chosen(), cast: !!(live && live.cast && $("qr").firstElementChild && !$("castbox").hidden) }));
         stop();
       }, secs * 1000);
     }, 100);

@@ -60,10 +60,10 @@ HOTWORDS_SCORE = 1.5
 def _hotwords_file(glossary, tokens):
     """The glossary's source terms as a sherpa-onnx hotwords file, or None if none can be written."""
     import tempfile
-    from dragoman.glossary import hotwords, load
+    from dragoman.glossary import given, hotwords
     with open(tokens, encoding="utf-8") as f:
         vocab = {line.rsplit(" ", 1)[0] for line in f.read().splitlines()}
-    lines = hotwords(load(glossary), vocab)
+    lines = hotwords(given(glossary), vocab)
     if not lines:
         return None
     with tempfile.NamedTemporaryFile("w", suffix=".hotwords.txt", delete=False, encoding="utf-8") as f:
@@ -89,8 +89,10 @@ def _build_recognizer(direction: str, rule2: float, rule3: float, endpointing: b
         # window: re-encode only the last 8s of the utterance. Per-step cost is then bounded
         # (~90ms) instead of growing with utterance length; FLEURS en WER 10.3% unbounded,
         # 10.8% at 8s, 12.0% at 5s. Without it, ASR fell 7-13s behind realtime end to end.
+        from dragoman.glossary import context, given
         return R2T2Recognizer(d, direction, chunk_sec=float(os.environ.get("R2T2_CHUNK_SEC", "0.16")),
-                              window_sec=float(os.environ.get("R2T2_WINDOW_SEC", "8")))
+                              window_sec=float(os.environ.get("R2T2_WINDOW_SEC", "8")),
+                              context=context(given(glossary)))
     if backend == "parakeet-tdt":  # experimental: an offline model recognizing the utterance again every 0.56s; English only
         from dragoman.window_asr import WindowRecognizer
         return WindowRecognizer(d, stop_age=float(os.environ.get("DRAGOMAN_WINDOW_STOP_AGE", "0")),

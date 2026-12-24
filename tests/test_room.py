@@ -87,6 +87,19 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await asyncio.to_thread(self.get, "/host?key=secret"))[0], 404)
         self.assertEqual((await asyncio.to_thread(self.get, "/?key=secret", "evil.example"))[0], 403)
 
+    async def test_a_listener_whose_socket_was_away_is_given_the_text_it_missed(self):
+        url = f"ws://{self.at}/listen?ch=none&key=secret"
+        async with websockets.connect(url, origin=f"http://{self.at}") as ws:
+            await ws.recv()
+            self.room.hub.text({"kind": "final", "text": "one"})
+            had = json.loads(await asyncio.wait_for(ws.recv(), 5))["n"]
+        for word in ("two", "three"):
+            self.room.hub.text({"kind": "final", "text": word})
+        async with websockets.connect(f"{url}&after={had}", origin=f"http://{self.at}") as ws:
+            self.assertEqual([e["text"] for e in json.loads(await ws.recv())["recent"]], ["two", "three"])
+        async with websockets.connect(f"{url}&after=x", origin=f"http://{self.at}") as ws:   # nonsense: as if new
+            self.assertEqual(len(json.loads(await ws.recv())["recent"]), 3)
+
     async def test_a_listener_gets_hello_text_and_sound_and_can_send_nothing_big(self):
         async with websockets.connect(f"ws://{self.at}/listen?ch=interp&key=secret", origin=f"http://{self.at}") as ws:
             hello = json.loads(await ws.recv())

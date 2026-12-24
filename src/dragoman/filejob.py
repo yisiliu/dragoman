@@ -19,6 +19,10 @@ import threading
 import time
 import traceback
 
+import numpy as np
+
+from dragoman import jobs
+
 VERSION = 1
 OUTPUTS = ("source.m4a", "interp.m4a", "source.srt", "interp.srt", "meta.json")
 
@@ -66,7 +70,7 @@ def write_results(folder, job, x, res):
     """x: the source, mono 16 kHz; res: what offline.interpret returned."""
     from dragoman.align import srt
     from dragoman.langs import pair
-    from dragoman.media import write_m4a
+    from dragoman.media import has_picture, write_m4a
     from dragoman.offline import SR_IN, SR_OUT
     direction, target = pair(job["direction"])
     atomic(os.path.join(folder, "source.m4a"), lambda p: write_m4a(p, x, SR_IN, bitrate=48000))
@@ -79,12 +83,44 @@ def write_results(folder, job, x, res):
     meta = dict(
         version=VERSION, name=job.get("name", ""), direction=direction, target=target,
         duration=round(len(res["track"]) / SR_OUT, 2), source_duration=round(len(x) / SR_IN, 2),
-        finished=int(time.time()), timings=res["timings"], silent=res["silent"],
+        finished=int(time.time()), timings=res["timings"], silent=res["silent"], video=has_picture(os.path.join(folder, "source")),
         sentences=[dict(a=round(a, 2), b=round(b, 2), src=src, start=round(pl.start, 2),
                         end=round(pl.start + pl.duration, 2), text=text, speed=round(pl.speed, 3))
                    for (a, b, src), text, pl in zip(res["sentences"], res["translations"], res["placements"])])
     write_json(os.path.join(folder, "meta.json"), meta)
     return meta
+
+
+def exports_dir():
+    return os.environ.get("DRAGOMAN_EXPORTS") or os.path.expanduser("~/Downloads")
+
+
+def free_stem(folder, name):
+    """A name in `folder` under which neither an .mp4 nor an .mkv exists: nothing is ever written over."""
+    name = "".join(c for c in os.path.basename(name) if c.isprintable() and c not in '/\\:').strip(" .") or "dragoman"
+    stem, n = os.path.splitext(name)[0] + ".dragoman", 1
+    while any(os.path.exists(os.path.join(folder, f"{stem}{'' if n == 1 else f' {n}'}{ext}")) for ext in (".mp4", ".mkv", ".mp4.part", ".mkv.part")):
+        n += 1
+    return os.path.join(folder, f"{stem}{'' if n == 1 else f' {n}'}")
+
+
+def export(folder, dest, source=0.2, interp=1.0):
+    """A finished job whose upload has a picture -> a video in `dest` with the interpretation over the
+    original at these volumes, and both subtitles. -> its path. Raises MediaError."""
+    from dragoman.media import decode, export_video
+    with open(os.path.join(folder, "meta.json"), encoding="utf-8") as f:
+        meta = json.load(f)
+    sr = 24000
+    original = decode(os.path.join(folder, "source"), sr)
+    voice = decode(os.path.join(folder, "interp.m4a"), sr)
+    mix = np.zeros(max(len(original), len(voice)), np.float32)
+    mix[:len(original)] += source * original
+    mix[:len(voice)] += interp * voice
+    rows = meta["sentences"]
+    os.makedirs(dest, exist_ok=True)
+    return export_video(os.path.join(folder, "source"), free_stem(dest, meta.get("name") or "dragoman"), mix, sr,
+                        [(meta.get("target"), [(r["start"], r["end"], r["text"]) for r in rows]),
+                         (meta.get("direction"), [(r["a"], r["b"], r["src"]) for r in rows])])
 
 
 def run(args, interpret=None, decode=None, out=None, watch_stdin=True):
@@ -127,7 +163,7 @@ def run(args, interpret=None, decode=None, out=None, watch_stdin=True):
         emit(stage="transcribe", done=0, total=0, text="")
         x = decode(os.path.join(folder, "source"), 16000)
         res = interpret(x, job["direction"], max_speed=args.max_speed, log=log, progress=progress,
-                        ensure_mt=False, saved=Store(folder))
+                        ensure_mt=False, saved=Store(folder), glossary=jobs.terms(folder))
         meta = write_results(folder, job, x, res)
         emit(ok=True, sentences=len(meta["sentences"]), seconds=meta["duration"], silent=len(meta["silent"]))
         return 0

@@ -6,7 +6,7 @@ from fractions import Fraction
 import numpy as np
 import soundfile as sf
 
-from dragoman.media import MediaError, decode, stretch, write_m4a
+from dragoman.media import MediaError, decode, export_video, has_picture, stretch, write_m4a
 
 
 def tone(seconds, sr, hz=440.0, amp=0.3):
@@ -153,6 +153,83 @@ class WriteM4aTest(unittest.TestCase):
             p = os.path.join(tmp, "e.m4a")
             write_m4a(p, np.zeros(0, np.float32), 24000)
             self.assertGreater(os.path.getsize(p), 0)
+
+
+def film(path, codec="libx264", seconds=4):
+    """A small film with its own sound, written with the same library."""
+    import av
+    with av.open(path, "w") as c:
+        v = c.add_stream(codec, rate=25)
+        v.width, v.height, v.pix_fmt = 160, 120, "yuv420p"
+        a = c.add_stream("aac", rate=44100, layout="mono")
+        for i in range(seconds * 25):
+            for p in v.encode(av.VideoFrame.from_ndarray(np.full((120, 160, 3), (i * 2) % 255, np.uint8), format="rgb24")):
+                c.mux(p)
+        for p in v.encode(None):
+            c.mux(p)
+        frame = av.AudioFrame.from_ndarray(tone(seconds, 44100, amp=0.05)[None], format="flt", layout="mono")
+        frame.sample_rate, frame.pts = 44100, 0
+        fit = av.AudioResampler(format=a.codec_context.format, layout="mono", rate=44100, frame_size=a.codec_context.frame_size)
+        for f in fit.resample(frame):
+            c.mux(a.encode(f))
+        c.mux(a.encode(None))
+
+
+class ExportVideoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cues = [("zh", [(0.5, 1.5, "各位下午好。"), (2.0, 3.0, "今天我们开始。")]), ("en", [(0.4, 1.4, "Good afternoon."), (1.9, 2.9, "")])]
+
+    def read(self, path):
+        import av
+        with av.open(path) as c:
+            streams = [(s.type, s.codec_context.name if s.type != "subtitle" else s.metadata.get("language")) for s in c.streams]
+            said, pictures = {s.metadata.get("language"): [] for s in c.streams.subtitles}, 0
+            for p in c.demux():
+                if p.stream.type == "subtitle" and p.size > 2:
+                    said[p.stream.metadata.get("language")].append((round(float(p.pts * p.time_base), 1), bytes(p).decode("utf-8", "ignore")))
+                elif p.stream.type == "video" and p.size:
+                    pictures += 1
+        return streams, said, pictures
+
+    def test_the_picture_is_kept_and_the_sound_and_subtitles_are_ours(self):
+        src = os.path.join(self.tmp.name, "talk.mp4")
+        film(src)
+        self.assertTrue(has_picture(src))
+        voice = tone(4.5, 24000, hz=300.0)   # the interpretation may run past the picture
+        path = export_video(src, os.path.join(self.tmp.name, "out"), voice, 24000, self.cues)
+        self.assertTrue(path.endswith("out.mp4"))
+        streams, said, pictures = self.read(path)
+        self.assertEqual(streams, [("video", "h264"), ("audio", "aac"), ("subtitle", "zho"), ("subtitle", "eng")])
+        self.assertEqual(pictures, 100)
+        self.assertEqual([at for at, _ in said["zho"]], [0.5, 2.0])
+        self.assertTrue(said["zho"][0][1].endswith("午好。"))
+        self.assertEqual(len(said["eng"]), 1)        # a line with no words is no subtitle
+        back = decode(path, 24000)
+        self.assertAlmostEqual(len(back) / 24000, 4.5, delta=0.1)
+        spectrum = np.abs(np.fft.rfft(back[24000:48000]))
+        self.assertAlmostEqual(int(np.argmax(spectrum)), 300, delta=3)   # our 300 Hz, not the film's 440
+        self.assertFalse(os.path.exists(path + ".part"))
+
+    def test_a_picture_an_mp4_cannot_hold_goes_into_an_mkv(self):
+        src = os.path.join(self.tmp.name, "old.mkv")
+        film(src, codec="mpeg2video")
+        path = export_video(src, os.path.join(self.tmp.name, "out"), tone(4, 24000), 24000, self.cues)
+        self.assertTrue(path.endswith("out.mkv"))
+        streams, said, pictures = self.read(path)
+        self.assertEqual([s[0] for s in streams], ["video", "audio", "subtitle", "subtitle"])
+        self.assertEqual(pictures, 100)
+        self.assertEqual(said["zho"][1], (2.0, "今天我们开始。"))
+
+    def test_a_recording_has_no_picture(self):
+        src = os.path.join(self.tmp.name, "talk.m4a")
+        write_m4a(src, tone(1, 16000), 16000)
+        self.assertFalse(has_picture(src))
+        self.assertFalse(has_picture(os.path.join(self.tmp.name, "nothing")))
+        with self.assertRaises(MediaError) as e:
+            export_video(src, os.path.join(self.tmp.name, "out"), tone(1, 24000), 24000)
+        self.assertEqual(e.exception.code, "no-picture")
 
 
 if __name__ == "__main__":

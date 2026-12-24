@@ -179,6 +179,7 @@ case "$answer" in
   # install already filled); an install somewhere else keeps its models next to it.
   [ "$H" = "$HOME/Library/Application Support/Dragoman" ] || export DRAGOMAN_MODELS="${DRAGOMAN_MODELS:-$H/models}"
   export DRAGOMAN_FILES="${DRAGOMAN_FILES:-$H/files}"   # the files the page interprets and their results
+  export DRAGOMAN_GLOSSARIES="${DRAGOMAN_GLOSSARIES:-$H/glossaries}"   # the glossaries the page keeps
   [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"   # the run before this one: what a "did not start" is usually about
   nohup "$H/engine/venv/bin/python" -m dragoman app > "$LOG" 2>&1 < /dev/null &
   n=0

@@ -43,6 +43,7 @@ import asyncio
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -99,7 +100,7 @@ class State:
         self.phase, self.error, self.plan, self.last = "need-setup", None, None, None
         self.failed_at = None   # "setup" | "translation"
         self.missing = self.free = 0
-        self.files = dict(busy=None, job=None, files=[], file_ready=False, cast=None)   # see tell()
+        self.files = dict(busy=None, job=None, files=[], file_ready=False, cast=None, export=None, glossaries=[])   # see tell()
         self.on_change = on_change
 
     def snapshot(self):
@@ -109,10 +110,12 @@ class State:
                     **self.files)
 
     def tell(self, **files):
-        """busy: None | "live" | "upload" | "job" | "room"; cast: None | "on" | "lost" | "ending" (a broadcast, and
+        """busy: None | "live" | "upload" | "job" | "room" | "extract" (terms are being looked for in materials); cast: None | "on" | "lost" | "ending" (a broadcast, and
         whether a page is bringing it sound; its address and key are not here - "copy the diagnostics"
         copies this whole); job: jobs.Job.snapshot() of the job under way or
-        just ended; files: jobs.scan(); file_ready: check_report()["file_ready"]."""
+        just ended; files: jobs.scan(); file_ready: check_report()["file_ready"]; export: None | {"id", "state":
+        "running" | "done" | "failed", "name" (the file written, in the downloads folder), "error"};
+        glossaries: glossaries.listing()."""
         self.files.update(files)
         self.on_change(self.snapshot())
 
@@ -176,12 +179,14 @@ def serve(port=PORT, idle=IDLE):
 
     import numpy as np
 
-    from dragoman import jobs, mt_server, room as rooms, setup_models, ws_server
+    from dragoman import glossaries, jobs, mt_server, room as rooms, setup_models, ws_server
+    from dragoman.langs import pair
     from dragoman.cli import check_items, check_report
     from dragoman.config import MODELS
 
     ours = mt_server.MT_PORT != 8090   # never signal the server a terminal session shares
     root = jobs.files_dir()
+    kept = glossaries.folder()
     leaving = threading.Event()
 
     def stop_translation():
@@ -330,8 +335,26 @@ def serve(port=PORT, idle=IDLE):
             finally:   # whatever happened, the slot is free again
                 busy(None)
 
-        def job_command(what, job_id):
-            if what == "file-cancel" and box["busy"] == "job":
+        async def export(job_id, source, interp):
+            """Not the one slot's business: no model is used, a live session may go on beside it."""
+            from dragoman import filejob
+            from dragoman.media import MediaError
+            state.tell(export=dict(id=job_id, state="running", name=None, error=None))
+            try:
+                box["exported"] = await asyncio.to_thread(filejob.export, jobs.folder_of(root, job_id), filejob.exports_dir(), source, interp)
+                state.tell(export=dict(id=job_id, state="done", name=os.path.basename(box["exported"]), error=None))
+            except (MediaError, OSError, ValueError, KeyError) as e:
+                state.tell(export=dict(id=job_id, state="failed", name=None, error=getattr(e, "code", None) or str(e)[:200]))
+
+        def job_command(what, job_id, raw=None):
+            if what == "file-export":
+                done = any(f["id"] == job_id and f["state"] == "done" for f in state.files["files"])
+                if done and (state.files["export"] or {}).get("state") != "running":
+                    spawn(export(job_id, *jobs.volumes(raw)))
+            elif what == "file-reveal":
+                if box.get("exported") and os.path.exists(box["exported"]):   # ours, never a path from the request
+                    subprocess.Popen(["/usr/bin/open", "-R", box["exported"]])
+            elif what == "file-cancel" and box["busy"] == "job":
                 box["cancelled"] = True
                 try:
                     if box["proc"]:
@@ -359,6 +382,7 @@ def serve(port=PORT, idle=IDLE):
                     state.measure(*await asyncio.to_thread(measure))
                 if box["job"]:   # the clock in it has moved on
                     state.files["job"] = box["job"].snapshot()
+                state.files["glossaries"] = await asyncio.to_thread(glossaries.listing, kept)   # `dragoman glossary` may have written since
                 await ws.send(json.dumps(state.snapshot(), ensure_ascii=False))
                 async for raw in ws:
                     what = command(raw) if isinstance(raw, str) else None
@@ -371,7 +395,7 @@ def serve(port=PORT, idle=IDLE):
                             await box["cast"].close(1000, "stopped")   # its handler sees the room gone and frees nothing twice
                         await end_room()
                     elif isinstance(raw, str) and (about := jobs.file_command(raw)):
-                        job_command(*about)
+                        job_command(*about, raw)
             except websockets.ConnectionClosed:
                 pass
             finally:
@@ -394,22 +418,76 @@ def serve(port=PORT, idle=IDLE):
             if err:
                 await ws.send(json.dumps({"kind": "error", "text": err}))
                 return await ws.close(1008, err[:120])
+            named, err = await glossary_of(ws)
+            if err:
+                return
+            terms = named and named["terms"]
+            if box["busy"]:   # taken while the glossary was read
+                return await refuse(ws, taken())
             box["live"] = ws
             box["busy"] = "live"
             try:
                 busy("live")
-                await ws_server.session(ws, p["direction"], p["layout"], None, None, None, p["voices"])
+                await ws_server.session(ws, p["direction"], p["layout"], None, None, terms, p["voices"])
             finally:
                 box["live"] = None
                 busy(None)
 
+        async def glossary_of(ws):
+            """-> (the glossary the request names or None, whether it was refused)."""
+            found, err = await asyncio.to_thread(glossaries.asked, ws.request.path, kept)
+            if err:
+                await ws.send(json.dumps({"kind": "error", "code": "glossary", "text": t("这本术语已经不在了。", "That glossary is no longer there.")}, ensure_ascii=False))
+                await ws.close(1008, "no such glossary")
+            return found, err
+
+        async def glossary(ws):
+            """WS /glossary: glossaries.command(), one reply a message; a change is told to every page.
+            Also {"do": "settings", "llm_url"?, "llm_model"?} -> {"kind": "settings", "llm_url", "llm_model",
+            "outside": the host the materials' text would leave this computer for, or null}, and
+            {"do": "extract", ...} (termfinder.py), which takes the one slot: the person's model
+            works on the GPU the interpretation needs."""
+            from dragoman import extract, termfinder
+            try:
+                async for raw in ws:
+                    try:
+                        msg = json.loads(raw)
+                        do = msg.get("do")
+                    except (ValueError, TypeError, AttributeError):
+                        msg = do = None
+                    if do == "settings":
+                        try:
+                            cfg = await asyncio.to_thread(lambda: extract.settings.write(**{k: msg[k] for k in extract.settings.KEYS if k in msg}))
+                            await ws.send(json.dumps(dict(cfg, kind="settings", outside=extract.outside(cfg["llm_url"]) if cfg["llm_url"] else None), ensure_ascii=False))
+                        except (ValueError, OSError) as e:
+                            await ws.send(json.dumps(dict(kind="refused", do="settings", code="url", detail=str(e))))
+                        continue
+                    if do == "extract":
+                        if box["busy"]:
+                            await ws.send(json.dumps(dict(kind="refused", do="extract", code="busy", detail=taken()), ensure_ascii=False))
+                            continue
+                        box["busy"] = "extract"   # before any await
+                        try:
+                            busy("extract")
+                            await termfinder.find(ws, msg, await asyncio.to_thread(extract.settings.read))
+                        finally:
+                            busy(None)
+                        continue
+                    reply, changed = await asyncio.to_thread(glossaries.command, kept, raw)
+                    await ws.send(json.dumps(reply, ensure_ascii=False))
+                    if changed:
+                        state.tell(glossaries=await asyncio.to_thread(glossaries.listing, kept))
+            except websockets.ConnectionClosed:
+                pass
+
         def taken():
             """Why the one slot is not free, in words."""
             return {"room": t("正在广播。停止广播后再开始。", "A broadcast is running. Stop it first."),
-                    "live": t("已经有一路同传在进行（另一个标签页？）。", "An interpretation is already running (another tab?).")
+                    "live": t("已经有一路同传在进行（另一个标签页？）。", "An interpretation is already running (another tab?)."),
+                    "extract": t("正在从材料里找术语，做完再开始。", "Terms are being looked for in the materials; start when that is done.")
                     }.get(box["busy"], t("正在翻译一个文件，做完再开始。", "A file is being interpreted; start when it is done."))
 
-        async def open_room(direction):
+        async def open_room(direction, record=True, terms=None):
             from dragoman.api import LiveInterpreter
             from dragoman.broadcast import lan_address
             at = os.environ.get("DRAGOMAN_ROOM_HOST") or await asyncio.to_thread(lan_address)   # the variable: tests, offline
@@ -417,12 +495,20 @@ def serve(port=PORT, idle=IDLE):
                 raise RuntimeError(t("这台电脑没有连上局域网，别人连不进来。连上 Wi-Fi 再试。",
                                      "This computer is not on a local network, so nobody could connect. Join the Wi-Fi and try again."))
             room = rooms.Room()
-            li = LiveInterpreter(direction, layout="mono", voices="pool",
-                                 on_text=lambda ev: loop.call_soon_threadsafe(room.hub.text, ev))
+
+            def heard(ev):   # on the interpreter's thread
+                if room.record:
+                    room.record.text(ev)
+                loop.call_soon_threadsafe(room.hub.text, ev)
+            li = LiveInterpreter(direction, layout="mono", voices="pool", on_text=heard, glossary=terms)
             try:   # a start that fails half-way has already loaded the voice
                 await asyncio.to_thread(li.start)
                 room.li = li
                 await room.open(at)
+                if record:   # kept as an entry of the file list: played and downloaded there when the broadcast is over
+                    from dragoman import castrecord
+                    when = time.strftime("%m-%d %H:%M")
+                    room.record = castrecord.Record(jobs.new(root)[1], t(f"广播 {when}", f"Broadcast {when}"), li.direction, li.target)
             except Exception:
                 room.li = None
                 try:
@@ -448,6 +534,14 @@ def serve(port=PORT, idle=IDLE):
                 box["awake"] = None
             state.tell(cast="ending")   # closing says what was heard first: up to 30 s in which this is neither on nor lost
             await room.close()
+            rec, room.record = room.record, None
+            if rec:
+                from dragoman import castrecord
+                rec.close()
+                try:
+                    await asyncio.to_thread(castrecord.finish, rec.folder)
+                except Exception as e:   # the sound and the text stay in the folder; the next start tries again
+                    print(f">>> the broadcast's record was not finished: {e}", flush=True)
             state.files["cast"] = None
             busy(None)
 
@@ -475,10 +569,16 @@ def serve(port=PORT, idle=IDLE):
                 if err:
                     await ws.send(json.dumps({"kind": "error", "text": err}))
                     return await ws.close(1008, err[:120])
+                named, err = await glossary_of(ws)
+                if err:
+                    return
+                if box["busy"]:   # taken while the glossary was read
+                    return await refuse(ws, taken())
                 box["busy"], box["cast"] = "room", ws   # before any await
                 try:
                     busy("room")
-                    room = box["room"] = await open_room(p["direction"])
+                    room = box["room"] = await open_room(p["direction"], "record=0" not in urlparse(ws.request.path).query.split("&"), named and named["terms"])
+                    room.glossary = named and named["id"]
                 except Exception as e:
                     box["cast"] = None
                     busy(None)
@@ -490,7 +590,8 @@ def serve(port=PORT, idle=IDLE):
             stop = False
 
             async def out():
-                await ws.send(json.dumps(dict(room.access(), kind="ready"), ensure_ascii=False))
+                # glossary: the one this broadcast was started with, whatever the page now connecting had chosen
+                await ws.send(json.dumps(dict(room.access(), kind="ready", glossary=getattr(room, "glossary", None)), ensure_ascii=False))
                 while True:
                     await ws.send(json.dumps(room.stats()))
                     try:
@@ -554,6 +655,14 @@ def serve(port=PORT, idle=IDLE):
                 if not jobs.room(head["size"], await asyncio.to_thread(_free, root)):
                     await ws.send(json.dumps({"kind": "error", "code": "disk"}))
                     return await ws.close(1008, "not enough disk space")
+                terms = None
+                if head.get("glossary"):
+                    found = await asyncio.to_thread(glossaries.read, kept, head["glossary"])
+                    if found is None:
+                        await ws.send(json.dumps({"kind": "error", "code": "glossary"}))
+                        return await ws.close(1008, "no such glossary")
+                    source, target = pair(head["direction"])
+                    terms = glossaries.pairs(found["terms"], source, target)
                 job_id, folder = await asyncio.to_thread(jobs.new, root)
                 box["upload"] = job_id
                 await ws.send(json.dumps({"kind": "go", "id": job_id}))
@@ -566,7 +675,7 @@ def serve(port=PORT, idle=IDLE):
                         await asyncio.to_thread(f.write, chunk)
                         got += len(chunk)
                         await ws.send(json.dumps({"kind": "got", "bytes": got}))
-                await asyncio.to_thread(jobs.seal, folder, head)
+                await asyncio.to_thread(jobs.seal, folder, head, terms)
                 await ws.send(json.dumps({"kind": "done", "id": job_id}))
                 box["busy"] = "job"   # no await between here and the task: the slot never shows free
                 spawn(run_job(job_id, head))
@@ -586,7 +695,7 @@ def serve(port=PORT, idle=IDLE):
         async def handler(ws):
             if not origin_ok(ws.request.headers.get("Origin"), port):
                 return await ws.close(1008, "this socket is for the page at 127.0.0.1")
-            route = {"/control": control, "/live": live, "/file": upload, "/room": cast}.get(urlparse(ws.request.path).path)
+            route = {"/control": control, "/live": live, "/file": upload, "/room": cast, "/glossary": glossary}.get(urlparse(ws.request.path).path)
             if route is None:
                 return await ws.close(1008, "no such socket")
             await route(ws)
@@ -618,8 +727,18 @@ def serve(port=PORT, idle=IDLE):
                 ("Content-Security-Policy", "frame-ancestors 'none'")]), body)   # no other site may frame the page
 
         async def watch():
+            seen = None
             while True:
                 await asyncio.sleep(min(5, idle / 2))
+                try:   # a glossary put or deleted from the command line: the pages that are open hear of it
+                    now = os.stat(kept).st_mtime_ns
+                except OSError:
+                    now = None
+                if now != seen and controls:
+                    found = await asyncio.to_thread(glossaries.listing, kept)
+                    if found != state.files["glossaries"]:
+                        state.tell(glossaries=found)
+                seen = now
                 if idle_expired(state.phase, len(controls), box["idle_since"], loop.time(), idle, box["busy"]):
                     loop.call_soon(leave)   # not from inside this task: that logs "exception was never retrieved"
                     return
@@ -637,8 +756,15 @@ def serve(port=PORT, idle=IDLE):
                 print(f">>> http://127.0.0.1:{port}/", flush=True)
                 items = check_items()
                 state.files["files"] = jobs.scan(root)   # also clears what a crash left of an upload
+                state.files["glossaries"] = glossaries.listing(kept)
                 state.begin(check_report(items, "start"), *measure())
                 spawn(watch())
+
+                async def recover():   # a broadcast whose service died before its record was finished
+                    from dragoman import castrecord
+                    if await asyncio.to_thread(castrecord.recover, root):
+                        state.tell(files=jobs.scan(root, busy=held()))
+                spawn(recover())
                 await asyncio.Future()
         finally:   # quit, idle, SIGTERM, Ctrl-C
             leaving.set()

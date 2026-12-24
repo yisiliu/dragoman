@@ -165,10 +165,28 @@ async def run(a, port):
             check("with the cushion asked for", 0.15 < w.get("cushion", 0) < 0.6)
             check("the page told to use the socket did, and it sounds", not k["rtcOn"] and k["state"] is None and k["ctx"] == "running" and k["ahead"] > -15)   # ahead: seconds of sound still scheduled; silence is not sent, so after the last words it runs negative
             check("both show the text", w["text"] > 20 and k["text"] > 20)
+            async with websockets.connect(f"ws://{door}/listen?ch=none&{key}", origin=f"http://{door}") as ws:   # someone new
+                recent = json.loads(await ws.recv())["recent"]
+            async with websockets.connect(f"ws://{door}/listen?ch=none&after={recent[-3]['n']}&{key}", origin=f"http://{door}") as ws:   # someone back
+                missed = json.loads(await ws.recv())["recent"]
+            check("a page that comes back is given what it missed, no more", [m["n"] for m in missed][:2] == [r["n"] for r in recent[-2:]] and len(missed) < 8)
             chrome.terminate()
             await host.send("STOP")
             done = await until(control, lambda m: m["kind"] == "state" and m["busy"] is None, 20)
             check("stopped: nothing is busy, no broadcast", done["cast"] is None)
+            kept = [f for f in done["files"] if f.get("kind") == "cast"]
+            check("the broadcast is in the file list, finished", len(kept) == 1 and kept[0]["state"] == "done")
+            if kept:
+                import urllib.request
+                meta = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/files/{kept[0]['id']}/meta.json").read())
+                both = [r for r in meta["sentences"] if r["src"] and r["text"]]
+                print("the record:", kept[0]["name"], meta["source_duration"], "s of source,", meta["duration"], "s of interpretation,",
+                      len(meta["sentences"]), "sentences;", both[0]["a"], both[0]["src"][:50], "->", both[0]["text"][:30])
+                check("with its sound on one clock and its sentences paired", abs(meta["source_duration"] - a.secs) < 8
+                      and -1 < meta["duration"] - meta["source_duration"] < 20 and len(both) >= 2 and both[0]["a"] < 2.5
+                      and all(x["a"] <= y["a"] for x, y in zip(meta["sentences"], meta["sentences"][1:])))
+                sizes = {n: len(urllib.request.urlopen(f"http://127.0.0.1:{port}/files/{kept[0]['id']}/{n}").read()) for n in ("source.m4a", "interp.m4a", "source.srt", "interp.srt")}
+                check(f"and its files {sizes}", all(v > 200 for v in sizes.values()))
             try:
                 async with websockets.connect(f"ws://{door}/listen?{key}", origin=f"http://{door}"):
                     check("the door is closed", False)
@@ -194,4 +212,6 @@ if __name__ == "__main__":
     os.environ["DRAGOMAN_ROOM_HOST"] = "127.0.0.1"
     with tempfile.TemporaryDirectory() as tmp:
         a.tmp = tmp
+        os.environ["DRAGOMAN_GLOSSARIES"] = os.path.join(tmp, "glossaries")
+        os.environ["DRAGOMAN_FILES"] = os.path.join(tmp, "files")   # the broadcast's record: not among the person's own files
         raise SystemExit(asyncio.run(run(a, a.port)))

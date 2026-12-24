@@ -141,6 +141,11 @@ export function clock(seconds) {
   return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
 }
 
+/** A finished file or broadcast as text to read: the time, what was said, what it was interpreted as. */
+export function transcript(sentences) {
+  return sentences.map((sn) => `[${clock(sn.a)}]\n${sn.src || ""}\n${sn.text || ""}\n`).join("\n");
+}
+
 /** A file's name without its extension. @param {string} name */
 export function baseName(name) {
   const dot = name.lastIndexOf(".");
@@ -167,4 +172,41 @@ export function hearing(mode, ready, suppressed) {
   if (!suppressed) return { gain: 0, split: false };
   if (!ready) return { gain: 1, split: false };
   return { gain: ORIGINAL[mode] ?? ORIGINAL.duck, split: mode === "split" };
+}
+
+// ---- glossaries ----
+
+const HAN = /[\u3400-\u9fff]/;
+
+/**
+ * Rows pasted from a spreadsheet or a text file -> terms. A cell with Chinese characters is the
+ * Chinese side, wherever it stands; with none in a line, the first cell is English and the second
+ * the Chinese (a name written the same in both). @param {string} text
+ * @returns {{en: string, zh: string}[]}
+ */
+export function pasted(text) {
+  const out = [];
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line.split("\t").map((c) => c.trim()).filter(Boolean);
+    if (!cells.length || cells[0].startsWith("#")) continue;
+    const [a, b = ""] = cells;
+    if (HAN.test(a) && !HAN.test(b)) out.push({ en: b, zh: a });
+    else out.push({ en: a, zh: b });
+  }
+  return out;
+}
+
+/** The rows of the editor as they would be kept: trimmed, the empty ones gone. @param {{en: string, zh: string}[]} rows */
+export function kept(rows) {
+  return rows.map((r) => ({ en: r.en.trim(), zh: r.zh.trim() })).filter((r) => r.en || r.zh);
+}
+
+/**
+ * What a session can use of a glossary. @param {any} g an entry of state.glossaries
+ * @param {string} direction the language heard @param {boolean} file a file: its recognizer takes a prompt of limited length
+ * @returns {{all: number, usable: number, prompted: number | null}}
+ */
+export function termsFor(g, direction, file) {
+  const u = (g.usable || {})[direction] || { terms: 0, prompt: 0 };
+  return { all: g.terms, usable: u.terms, prompted: file && u.prompt < u.terms ? u.prompt : null };
 }

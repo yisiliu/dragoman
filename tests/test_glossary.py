@@ -93,5 +93,26 @@ class AcronymTest(unittest.TestCase):
         self.assertEqual(acronyms("他在IBM公司做AI研究"), ["IBM", "AI"])
 
 
+class GivenTest(unittest.TestCase):
+    def test_a_path_is_read_and_pairs_are_taken_as_they_are(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.tsv")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("# names\nBPE\t字节对编码\nKinyaBERT\n")
+            self.assertEqual(glossary.given(path), [("BPE", "字节对编码"), ("KinyaBERT", "")])
+        self.assertEqual(glossary.given([["#MeToo", "我也是"], ("BERT", "")]), [("#MeToo", "我也是"), ("BERT", "")])
+        self.assertEqual(glossary.given(None), [])
+        self.assertEqual(glossary.given([]), [])
+
+
+class ContextTest(unittest.TestCase):
+    def test_the_source_terms_once_each_and_no_longer_than_the_limit(self):
+        from dragoman.glossary import context
+        terms = [("BERT", "BERT"), ("named entity recognition", "命名实体识别"), ("BERT", "x"), ("", "y"), ("KinyaBERT", "")]
+        self.assertEqual(context(terms), "BERT, named entity recognition, KinyaBERT")
+        self.assertEqual(context(terms, limit=12), "BERT")   # the long one does not fit, the next one would not either
+        self.assertEqual(context([]), "")
+
+
 if __name__ == "__main__":
     unittest.main()

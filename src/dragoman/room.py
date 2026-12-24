@@ -74,6 +74,7 @@ class Room:
         self.failed = None   # why the interpretation stopped coming, if it did
         self._pump = None
         self.seats = None    # rtc.Seats, where aiortc is installed
+        self.record = None   # castrecord.Record, when the host keeps a record of the broadcast
 
     @property
     def address(self):
@@ -98,14 +99,16 @@ class Room:
         li = self.li
         if li is None or li.error or self.failed:
             raise RuntimeError(str(li is None or li.error or self.failed))
+        if self.record:
+            self.record.source(pcm)
         if self.seats:
             self.seats.source(pcm)   # before the wait below: this is the original, it should not lag behind itself
         await asyncio.to_thread(li.feed, pcm)
         self.hub.pcm("source", pcm)
 
-    def hello(self, sid=None):
+    def hello(self, sid=None, after=None):
         return json.dumps({"kind": "hello", "direction": self.li.direction, "target": self.li.target, "stage": None,
-                           "recent": self.hub.recent(), "rates": {"interp": SR_OUT, "source": SR_IN},
+                           "recent": self.hub.recent(after), "rates": {"interp": SR_OUT, "source": SR_IN},
                            "rtc": bool(self.seats), "sid": sid}, ensure_ascii=False)
 
     async def open(self, host, port=PORT):
@@ -146,6 +149,8 @@ class Room:
         while True:
             try:
                 pcm = self.li.read(n)[:, 0]
+                if self.record:
+                    self.record.interp(pcm)
                 frame.append(pcm)
                 if len(frame) == 5:
                     self.hub.pcm("interp", np.concatenate(frame))

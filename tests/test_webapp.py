@@ -60,7 +60,7 @@ class StateTest(unittest.TestCase):
         self.s.begin(dict(live_ready=False), missing_bytes=27, free_bytes=100)
         self.assertEqual(self.seen[-1], dict(kind="state", phase="need-setup", missing_bytes=27, free_bytes=100,
                                              error=None, failed_at=None, last=None, plan=None,
-                                             busy=None, job=None, files=[], file_ready=False, cast=None))
+                                             busy=None, job=None, files=[], file_ready=False, cast=None, export=None, glossaries=[]))
         self.assertTrue(self.s.install())
         self.assertEqual(self.s.phase, "installing")
 

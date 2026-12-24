@@ -93,7 +93,8 @@ def stretch(pcm, sr, speed):
 
 
 def write_m4a(path, pcm, sr, bitrate=64000):
-    """Mono AAC in an m4a whose index is at the front (playable while it loads). `path` may carry
+    """Mono AAC in an m4a whose index is at the front (playable while it loads). pcm: an array, or
+    an iterable of arrays. `path` may carry
     any suffix (a .part): the container is named, not guessed."""
     import av
     with av.open(path, "w", format="ipod", options={"movflags": "faststart"}) as container:
@@ -101,15 +102,124 @@ def write_m4a(path, pcm, sr, bitrate=64000):
         cc = stream.codec_context
         cc.bit_rate = bitrate
         fit = av.AudioResampler(format=cc.format, layout="mono", rate=sr, frame_size=cc.frame_size)
-        pcm = np.ascontiguousarray(np.clip(pcm, -1, 1), np.float32)
-        if not len(pcm):   # a muxer with no packet writes no file
-            pcm = np.zeros(sr // 10, np.float32)
-        step = sr * 10
-        for i in range(0, len(pcm), step):
-            frame = av.AudioFrame.from_ndarray(pcm[None, i:i + step], format="flt", layout="mono")
-            frame.sample_rate, frame.pts = sr, i
+        blocks = [pcm[i:i + sr * 10] for i in range(0, len(pcm), sr * 10)] if isinstance(pcm, np.ndarray) else pcm
+        at = 0
+        for block in blocks:   # an array, or pieces of one (a recording too long to hold)
+            block = np.ascontiguousarray(np.clip(block, -1, 1), np.float32)
+            if not len(block):
+                continue
+            frame = av.AudioFrame.from_ndarray(block[None], format="flt", layout="mono")
+            frame.sample_rate, frame.pts = sr, at
+            at += len(block)
+            for f in fit.resample(frame):
+                container.mux(stream.encode(f))
+        if not at:   # a muxer with no packet writes no file
+            frame = av.AudioFrame.from_ndarray(np.zeros((1, sr // 10), np.float32), format="flt", layout="mono")
+            frame.sample_rate, frame.pts = sr, 0
             for f in fit.resample(frame):
                 container.mux(stream.encode(f))
         for f in fit.resample(None):
             container.mux(stream.encode(f))
         container.mux(stream.encode(None))
+
+
+MP4_VIDEO = ("h264", "hevc", "mpeg4", "av1", "vp9")   # what an .mp4 may carry; anything else goes into an .mkv, which takes it all
+LANGUAGE = {"zh": "zho", "en": "eng"}
+
+
+def _picture(container):
+    for s in container.streams.video:
+        if not int(s.disposition) & 0x400:   # not the cover of a song
+            return s
+    return None
+
+
+def has_picture(path):
+    import av
+    try:
+        with av.open(path) as container:
+            return _picture(container) is not None
+    except (av.error.FFmpegError, OSError):
+        return False
+
+
+def export_video(src, stem, audio, sr, subtitles=(), bitrate=96000):
+    """The picture of `src`, untouched, with `audio` (mono float32 at `sr`, on the container's clock as
+    decode() gives it) as its only sound and `subtitles` ([(language, [(start, end, text)])]) as
+    tracks a player can switch on. -> the path written: stem + ".mp4", or ".mkv" for a picture an
+    mp4 cannot hold. Nothing is encoded but the sound, so an hour takes seconds."""
+    import os
+    from fractions import Fraction
+    import av
+    try:
+        inp = av.open(src)
+    except (av.error.FFmpegError, OSError) as e:
+        raise MediaError("unreadable", str(e)) from e
+    with inp:
+        v = _picture(inp)
+        if v is None:
+            raise MediaError("no-picture")
+        mp4 = v.codec_context.name in MP4_VIDEO
+        path = stem + (".mp4" if mp4 else ".mkv")
+        zero = inp.start_time / av.time_base if inp.start_time is not None else 0.0
+        shift = int(round(zero / v.time_base))
+        try:
+            with av.open(path + ".part", "w", format="mp4" if mp4 else "matroska",
+                         options={"movflags": "faststart"} if mp4 else {}) as out:
+                vs = out.add_stream_from_template(v)
+                a = out.add_stream("aac", rate=sr, layout="mono")
+                a.codec_context.bit_rate = bitrate
+                fit = av.AudioResampler(format=a.codec_context.format, layout="mono", rate=sr, frame_size=a.codec_context.frame_size)
+                lines = []
+                for language, cues in subtitles:
+                    s = out.add_mux_stream("mov_text" if mp4 else "subrip")
+                    s.metadata["language"] = LANGUAGE.get(language, "und")
+                    lines += [(float(start), float(end), s, text) for start, end, text in cues if text]
+                lines.sort(key=lambda line: line[0], reverse=True)
+                audio = np.ascontiguousarray(np.clip(audio, -1, 1), np.float32)
+                done = 0
+
+                def sound(until):   # everything is written in the order of its time: a player reads the tracks side by side
+                    nonlocal done
+                    end = len(audio) if until is None else min(len(audio), int(until * sr))
+                    while done < end:
+                        frame = av.AudioFrame.from_ndarray(audio[None, done:min(end, done + sr)], format="flt", layout="mono")
+                        frame.sample_rate, frame.pts = sr, done
+                        done += frame.samples
+                        for f in fit.resample(frame):
+                            out.mux(a.encode(f))
+
+                def text(until):
+                    while lines and lines[-1][0] <= until:
+                        start, end, s, words = lines.pop()
+                        raw = words.encode("utf-8")
+                        packet = av.Packet(len(raw).to_bytes(2, "big") + raw if mp4 else raw)
+                        packet.stream, packet.time_base = s, Fraction(1, 1000)
+                        packet.pts = packet.dts = int(start * 1000)
+                        packet.duration = max(1, int((end - start) * 1000))
+                        out.mux(packet)
+
+                for packet in inp.demux(v):
+                    if packet.dts is None:
+                        continue
+                    at = float(packet.dts * v.time_base) - zero
+                    sound(at)
+                    text(at)
+                    packet.dts -= shift
+                    if packet.pts is not None:
+                        packet.pts -= shift
+                    packet.stream = vs
+                    out.mux(packet)
+                sound(None)
+                for f in fit.resample(None):
+                    out.mux(a.encode(f))
+                out.mux(a.encode(None))
+                text(float("inf"))
+        except (av.error.FFmpegError, ValueError) as e:
+            try:
+                os.remove(path + ".part")
+            except OSError:
+                pass
+            raise MediaError("unreadable", str(e)) from e
+    os.replace(path + ".part", path)
+    return path

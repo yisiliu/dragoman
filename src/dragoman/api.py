@@ -12,6 +12,8 @@ layout: "stereo" = left the source as it came in, right the interpretation;
 on_text gets {"kind": "partial"|"final"|"interp", "text": ..., "src": seconds} as they happen.
 glossary: path of a `source term<TAB>translation` file (dragoman/glossary.py); the recognizer is
 biased towards the source terms and the translator is told the translations.
+          Or a kept glossary (dragoman/glossaries.py), by its id or as its terms
+          [{"en": ..., "zh": ...}]: each direction then uses its own side, also after switch().
 Everything model-related comes from profiles.profile("live", direction); `profile` is a dict
 of the keys to change (`{"holdback": 2}`), laid over it.
 cancel() drops everything not heard yet (queued audio, units being synthesized, the sentence in
@@ -33,7 +35,7 @@ from scipy.signal import resample_poly
 
 from dragoman.asr_worker import run_asr_worker
 from dragoman.config import clone_ref, clone_setup
-from dragoman.glossary import load as load_glossary
+from dragoman.glossaries import held as held_glossary, of as glossary_of
 from dragoman.i18n import t
 from dragoman.la_policy import LaSession, supersede
 from dragoman.langs import pair
@@ -52,10 +54,11 @@ class LiveInterpreter:
         """`voices`: "pool" / "speaker" / "fixed", default config.PRODUCT["voices"]; with a
         reference recording that one voice says everything."""
         self._overrides = dict(profile or {}, **({"idle_sec": idle_flush_sec} if idle_flush_sec else {}))
+        self.glossary = glossary
+        self._held = held_glossary(glossary)   # read now, once: ValueError if it names nothing
         self._set_pair(direction)
         self.error = None
         self.layout = layout
-        self.glossary = glossary
         self.on_text = on_text or (lambda ev: None)
         self.mixer = Mixer(layout, SR_OUT)
         # a recording given by the caller, as (audio, None): cloned by its speaker embedding, in any language
@@ -79,6 +82,7 @@ class LiveInterpreter:
         self.pair = pair(direction)
         self.direction, self.target = self.pair   # the language heard, the language spoken
         self.cfg = dict(_profile("live", self.pair), **self._overrides)
+        self.terms = glossary_of(self._held, self.direction, self.target)   # a kept glossary: this direction's side
 
     def _listen(self):
         """Start the recognizer of the source language, the policy and the controller thread."""
@@ -87,7 +91,7 @@ class LiveInterpreter:
         asr_in, self._asr_out = ctx.Queue(maxsize=256), ctx.Queue()
         self._asr = ctx.Process(target=run_asr_worker, daemon=True,
                                 args=(asr_in, self._asr_out, self.direction, cfg["rule2"], cfg["rule3"],
-                                      None, cfg["waitk"], cfg["min_chars"], cfg["asr_dir"], self.glossary))
+                                      None, cfg["waitk"], cfg["min_chars"], cfg["asr_dir"], self.terms))
         self._asr.start()
         self._asr_in = asr_in   # feed() writes here from now on
         self._session = LaSession(
@@ -118,7 +122,8 @@ class LiveInterpreter:
     def switch(self, direction):
         """Change the direction while running ("zh-en"): what was heard so far is still said, then
         the other recognizer takes over (1-3 s; audio fed during the change-over is not interpreted). The TTS and the
-        translation server stay loaded. A glossary keeps applying as written: source terms first."""
+        translation server stay loaded. A glossary file keeps applying as written (source terms first);
+        a kept glossary (terms in both languages) follows the direction."""
         new = pair(direction)
         if new == self.pair:
             return
@@ -135,6 +140,8 @@ class LiveInterpreter:
     def _change(self, new):
         self._hang_up()
         self._set_pair(new)
+        if self._mt:
+            self._mt.glossary = self.terms
         if self._caster:
             self._caster.lang = self.target
         else:   # one voice says everything: the default reference of the new target (a recording
@@ -148,7 +155,7 @@ class LiveInterpreter:
         cfg = self.cfg
         mt_server.ensure(cfg["mt_port"], cfg["mt_model"])
         self._mt = MtClient(f"http://127.0.0.1:{cfg['mt_port']}/v1/chat/completions", style=cfg["mt_style"],
-                            glossary=load_glossary(self.glossary) if self.glossary else ())
+                            glossary=self.terms)
         tts_kw = dict(clone_audio=self.clone[0], clone_text=self.clone[1], temperature=cfg["tts_temperature"],
                       rep_penalty=cfg["tts_rep_penalty"], context_chain=cfg["tts_context_chain"],
                       ref_max_tempo=cfg["tts_ref_max_tempo"], trim_head=cfg["tts_trim_head"])

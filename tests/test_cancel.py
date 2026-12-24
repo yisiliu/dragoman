@@ -7,6 +7,7 @@ import numpy as np
 
 from dragoman.api import LiveInterpreter
 from dragoman.la_policy import LaSession
+from dragoman.langs import pair
 from dragoman.mixer import Mixer
 from dragoman.tts_worker import TtsProcess
 
@@ -126,6 +127,46 @@ class SwitchTest(unittest.TestCase):
         li.feed(np.zeros(1600, np.float32))   # dropped for the recognizer, but the canceller's clock must not stop
         self.assertEqual(heard, [1600])
 
+
+class GlossaryTest(unittest.TestCase):
+    TERMS = [{"en": "named entity recognition", "zh": "命名实体识别"}, {"en": "KinyaBERT", "zh": ""}, {"en": "", "zh": "周家伟"}]
+
+    def test_a_kept_glossary_follows_the_direction_through_a_change_over(self):
+        li = LiveInterpreter("en", layout="mono", voices="fixed", glossary=self.TERMS)
+        self.assertEqual(li.terms, [("named entity recognition", "命名实体识别"), ("KinyaBERT", "")])
+        li._mt = type("M", (), {"glossary": li.terms})()
+        li._hang_up = li._listen = lambda: None
+        li._change(pair("zh-en"))
+        self.assertEqual(li.terms, [("命名实体识别", "named entity recognition"), ("周家伟", "")])
+        self.assertEqual(li._mt.glossary, li.terms)   # the translator looks for the terms of the language now heard
+
+    def test_a_glossary_named_by_its_id_is_read_once(self):
+        import os
+        import tempfile
+        from dragoman import glossaries
+        with tempfile.TemporaryDirectory() as d:
+            os.environ["DRAGOMAN_GLOSSARIES"] = d
+            self.addCleanup(os.environ.pop, "DRAGOMAN_GLOSSARIES", None)
+            gid, _ = glossaries.save(d, "ACL", self.TERMS)
+            li = LiveInterpreter("en", layout="mono", voices="fixed", glossary=gid)
+            glossaries.delete(d, gid)   # while the session runs
+            li._mt = type("M", (), {"glossary": li.terms})()
+            li._hang_up = li._listen = lambda: None
+            li._change(pair("zh-en"))
+            self.assertEqual(li.terms, [("命名实体识别", "named entity recognition"), ("周家伟", "")])
+            with self.assertRaises(ValueError):
+                LiveInterpreter("en", layout="mono", voices="fixed", glossary=gid)   # at the start it is said
+
+    def test_a_glossary_file_applies_as_written(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "t.tsv")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("BPE\t字节对编码\n")
+            li = LiveInterpreter("en", layout="mono", voices="fixed", glossary=path)
+            self.assertEqual(li.terms, [("BPE", "字节对编码")])
+        self.assertEqual(LiveInterpreter("en", layout="mono", voices="fixed").terms, [])
 
 if __name__ == "__main__":
     unittest.main()

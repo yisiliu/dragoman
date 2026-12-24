@@ -2,10 +2,12 @@
 job on /control, fetch the results. Starts its own service on a spare port (translation server on
 8790, as the app; about 20 s to load) with a throwaway files folder.
 
-    python file_e2e.py [--wav fixtures/zh_talk.wav] [--direction zh] [--restart]
+    python file_e2e.py [--wav fixtures/zh_talk.wav] [--direction zh] [--restart] [--glossary terms.tsv]
 
 --restart also ends the service in the middle of the job and starts it again: the job must be
 listed as interrupted, and trying it again must finish it without listening twice.
+--glossary keeps the file's terms as a glossary the way the page does (WS /glossary), uploads with
+its id, and counts each term in the two subtitle files; without it the same terms are only counted.
 """
 import argparse
 import asyncio
@@ -19,13 +21,14 @@ import urllib.request
 
 import websockets
 
+from dragoman.glossary import load
 from dragoman.media import decode
 
 CHUNK = 1 << 20
 
 
 def start(port, files):
-    env = dict(os.environ, DRAGOMAN_FILES=files)
+    env = dict(os.environ, DRAGOMAN_FILES=files, DRAGOMAN_GLOSSARIES=files + "-glossaries")
     proc = subprocess.Popen([sys.executable, "-m", "dragoman", "app", "--port", str(port)], env=env,
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     proc.stdout.readline()
@@ -47,10 +50,20 @@ async def until(ws, test, timeout):
     return await asyncio.wait_for(go(), timeout)
 
 
-async def upload(port, origin, path, direction):
+async def keep(port, origin, rows, direction):
+    """The terms as a glossary of the page's -> its id."""
+    target = "zh" if direction == "en" else "en"
+    async with websockets.connect(f"ws://127.0.0.1:{port}/glossary", origin=origin) as ws:
+        await ws.send(json.dumps({"do": "put", "name": "file_e2e", "terms": [{direction: s, target: t} for s, t in rows]}))
+        saved = json.loads(await ws.recv())
+        assert saved["kind"] == "saved", saved
+        return saved["id"]
+
+
+async def upload(port, origin, path, direction, glossary=None):
     size = os.path.getsize(path)
     async with websockets.connect(f"ws://127.0.0.1:{port}/file", origin=origin) as ws:
-        await ws.send(json.dumps({"name": os.path.basename(path), "size": size, "direction": direction}))
+        await ws.send(json.dumps(dict({"name": os.path.basename(path), "size": size, "direction": direction}, **({"glossary": glossary} if glossary else {}))))
         job = json.loads(await ws.recv())
         assert job["kind"] == "go", job
         with open(path, "rb") as f:
@@ -74,7 +87,9 @@ async def run(args, port, files):
             first = await until(ws, lambda m: m["kind"] == "state" and m["phase"] in ("ready", "failed", "need-setup"), 120)
             assert first["phase"] == "ready" and first["file_ready"], (first["phase"], first.get("error"))
             t0 = time.time()
-            job = await upload(port, origin, args.wav, args.direction)
+            rows = load(args.glossary or args.count) if args.glossary or args.count else []
+            kept = await keep(port, origin, rows, args.direction) if args.glossary else None
+            job = await upload(port, origin, args.wav, args.direction, kept)
             print(f"uploaded {os.path.getsize(args.wav) / 1e6:.1f} MB in {time.time() - t0:.2f} s -> {job}")
             if args.restart:
                 await until(ws, lambda m: m["kind"] == "job" and m["stage"] == "translate", 900)
@@ -113,6 +128,13 @@ async def run(args, port, files):
         print(f"{len(meta['sentences'])} sentences, {cues} cues, source {meta['source_duration']} s, interpretation {seconds:.1f} s, "
               f"timings {meta['timings']}, total {time.time() - t0:.0f} s")
         ok = len(meta["sentences"]) >= 3 and cues == len(meta["sentences"]) and abs(seconds - meta["duration"]) < 0.5
+        if rows:
+            heard, said = (open(os.path.join(results, n), encoding="utf-8").read() for n in ("source.srt", "interp.srt"))
+            found = {s: (heard.count(s), said.count(t) if t else None) for s, t in rows if s in heard}
+            print(f"terms ({'kept with the job' if kept else 'no glossary'}): {sum(h for h, _ in found.values())} heard, "
+                  f"{sum(n or 0 for _, n in found.values())} translated as listed: {found}")
+            if kept:   # the job has its own copy of the pairs
+                ok = ok and [tuple(p) for p in json.load(open(os.path.join(files, job, "glossary.json"), encoding="utf-8"))] == rows
         print("PASS" if ok else "FAIL")
         return 0 if ok else 1
     finally:
@@ -123,6 +145,8 @@ async def run(args, port, files):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--wav", default="fixtures/zh_talk.wav")
+    ap.add_argument("--glossary", metavar="TSV", help="interpret with these terms (source<TAB>target a line)")
+    ap.add_argument("--count", metavar="TSV", help="interpret without a glossary and count these terms all the same")
     ap.add_argument("--direction", default="zh")
     ap.add_argument("--restart", action="store_true")
     ap.add_argument("--port", type=int, default=8782)

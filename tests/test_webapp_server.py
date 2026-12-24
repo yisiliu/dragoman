@@ -63,7 +63,8 @@ class ServerTest(unittest.TestCase):
                            ("meta.json", '{"source_duration": 61.5, "finished": 9, "silent": []}'), ("interp.m4a", "sound")):
             with open(os.path.join(cls.done, name), "w", encoding="utf-8") as f:
                 f.write(body)
-        env = dict(os.environ, DRAGOMAN_MODELS=cls.tmp.name, DRAGOMAN_FILES=cls.files, DRAGOMAN_LANG="en")
+        env = dict(os.environ, DRAGOMAN_MODELS=cls.tmp.name, DRAGOMAN_FILES=cls.files, DRAGOMAN_LANG="en",
+                   DRAGOMAN_GLOSSARIES=os.path.join(cls.tmp.name, "glossaries"), DRAGOMAN_SETTINGS=os.path.join(cls.tmp.name, "settings.json"))
         cls.proc = subprocess.Popen([sys.executable, "-m", "dragoman", "app", "--port", str(cls.port), "--idle", "2"],
                                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         cls.proc.stdout.readline()   # ">>> http://127.0.0.1:port/": it is listening
@@ -107,6 +108,151 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual(asyncio.run(go("http://evil.example")), 1008)
         self.assertEqual(asyncio.run(go(None)), 1008)
+
+    def test_1_the_page_keeps_glossaries_and_every_page_hears_of_a_change(self):
+        import websockets
+
+        async def go():
+            async with self.ws("/control", self.origin) as control, self.ws("/glossary", self.origin) as ws:
+                first = json.loads(await control.recv())
+                await ws.send(json.dumps({"do": "put", "name": "ACL", "terms": [{"en": "KinyaBERT", "zh": ""}]}))
+                saved = json.loads(await ws.recv())
+                told = json.loads(await asyncio.wait_for(control.recv(), 5))
+                await ws.send(json.dumps({"do": "get", "id": saved["id"]}))
+                got = json.loads(await ws.recv())
+                await ws.send("nonsense")
+                refused = json.loads(await ws.recv())
+                await ws.send(json.dumps({"do": "delete", "id": saved["id"]}))
+                await ws.recv()
+                after = json.loads(await asyncio.wait_for(control.recv(), 5))
+                return first, saved, told, got, refused, after
+
+        first, saved, told, got, refused, after = asyncio.run(go())
+        self.assertEqual((first["glossaries"], saved["kind"], refused["kind"]), ([], "saved", "refused"))
+        self.assertEqual([(g["id"], g["name"], g["terms"]) for g in told["glossaries"]], [(saved["id"], "ACL", 1)])
+        self.assertEqual(got["terms"], [{"en": "KinyaBERT", "zh": ""}])
+        self.assertEqual(after["glossaries"], [])
+
+        async def stranger():
+            try:
+                async with self.ws("/glossary", None) as ws:   # another program on this machine: the command line is its way in
+                    await ws.send('{"do": "list"}')
+                    await ws.recv()
+            except websockets.ConnectionClosed as e:
+                return e.rcvd.code
+        self.assertEqual(asyncio.run(stranger()), 1008)
+
+    def test_1_a_glossary_written_from_the_command_line_reaches_an_open_page(self):
+        from dragoman import glossaries
+        root = os.path.join(self.tmp.name, "glossaries")
+
+        async def go():
+            async with self.ws("/control", self.origin) as control:
+                await control.recv()
+                gid, _ = glossaries.save(root, "from a terminal", [{"en": "BPE", "zh": ""}])
+                try:
+                    while True:
+                        snap = json.loads(await asyncio.wait_for(control.recv(), 8))
+                        if [g["id"] for g in snap.get("glossaries", [])] == [gid]:
+                            break
+                finally:
+                    glossaries.delete(root, gid)
+                while json.loads(await asyncio.wait_for(control.recv(), 8)).get("glossaries") != []:
+                    pass
+            return True
+
+        self.assertTrue(asyncio.run(go()))
+
+    def test_1_terms_are_found_in_materials_by_the_model_the_person_named(self):
+        import http.server
+        import threading
+        import time
+
+        class Model(http.server.BaseHTTPRequestHandler):   # an OpenAI-compatible endpoint that knows two answers
+            asked = []
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                text = body["messages"][-1]["content"]
+                Model.asked.append((self.path, body["model"], text))
+                if "SLOW" in text:
+                    time.sleep(1.5)
+                answer = json.dumps({"choices": [{"message": {"content": '[{"en": "KinyaBERT", "zh": ""}, {"en": "Made Up", "zh": "编的"}, {"en": "BPE", "zh": "字节对编码"}]'}}]}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
+
+            def log_message(self, *a):
+                pass
+        llm = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        threading.Thread(target=llm.serve_forever, daemon=True).start()
+        self.addCleanup(llm.shutdown)
+        self.addCleanup(llm.server_close)
+        paper = "We present KinyaBERT. KinyaBERT is small.".encode()
+
+        async def until(ws, kind):
+            seen = []
+            while True:
+                m = json.loads(await asyncio.wait_for(ws.recv(), 20))
+                seen.append(m)
+                if m["kind"] in (kind, "refused"):
+                    return m, seen
+
+        async def go():
+            out = {}
+            async with self.ws("/control", self.origin) as control, self.ws("/glossary", self.origin) as ws:
+                await control.recv()
+                request = {"do": "extract", "files": [{"name": "paper.txt", "size": len(paper)}], "text": "BPE is used."}
+                await ws.send(json.dumps(request))
+                out["no model"] = (await until(ws, "candidates"))[0]
+                await ws.send(json.dumps({"do": "settings", "llm_url": "file:///etc/passwd"}))
+                out["bad url"] = json.loads(await ws.recv())
+                await ws.send(json.dumps({"do": "settings", "llm_url": f"http://127.0.0.1:{llm.server_address[1]}", "llm_model": "fake"}))
+                out["settings"] = json.loads(await ws.recv())
+                await ws.send(json.dumps(request))
+                self.assertEqual(json.loads(await ws.recv()), {"kind": "go", "file": 0})
+                await ws.send(paper)
+                out["found"], out["said"] = await until(ws, "candidates")
+                busy = []
+                while len(busy) < 2:
+                    m = json.loads(await asyncio.wait_for(control.recv(), 10))
+                    if m["kind"] == "state" and (m["busy"] == "extract" or busy):
+                        busy.append(m["busy"])
+                out["busy"] = busy
+                await ws.send(json.dumps({"do": "extract", "text": "SLOW KinyaBERT"}))
+                await asyncio.sleep(0.5)
+                await ws.send(json.dumps({"do": "cancel"}))
+                out["cancelled"] = (await until(ws, "candidates"))[0]
+                await ws.send(json.dumps({"do": "extract", "files": [{"name": "x", "size": 300 << 20}]}))
+                out["big"] = (await until(ws, "candidates"))[0]
+                await ws.send(json.dumps({"do": "list"}))   # the socket goes on serving
+                out["after"] = json.loads(await ws.recv())["kind"]
+                await ws.send(json.dumps({"do": "settings", "llm_url": ""}))
+                await ws.recv()
+            return out
+
+        out = asyncio.run(go())
+        self.assertEqual((out["no model"]["kind"], out["no model"]["code"]), ("refused", "no-model"))
+        self.assertEqual((out["bad url"]["kind"], out["bad url"]["code"]), ("refused", "url"))
+        self.assertEqual((out["settings"]["kind"], out["settings"]["llm_model"], out["settings"]["outside"]), ("settings", "fake", None))
+        found = out["found"]
+        self.assertEqual(found["kind"], "candidates", found)
+        self.assertEqual([(c["en"], c["zh"], c["count"], c["seen"]) for c in found["terms"]],
+                         [("KinyaBERT", "", 2, ["en"]), ("BPE", "字节对编码", 1, ["en"])])   # "Made Up" is in no material
+        self.assertEqual((found["notes"], found["cut"], found["failed"]), ([], False, 0))
+        kinds = [(m["kind"], m.get("stage")) for m in out["said"]]
+        self.assertIn(("got", None), kinds)
+        self.assertIn(("progress", "read"), kinds)
+        self.assertIn(("progress", "ask"), kinds)
+        self.assertEqual(out["busy"], ["extract", None])
+        self.assertEqual((out["cancelled"]["kind"], out["cancelled"]["code"]), ("refused", "cancelled"))
+        self.assertEqual((out["big"]["kind"], out["big"]["code"]), ("refused", "big"))
+        self.assertEqual(out["after"], "list")
+        self.assertEqual({(path, model) for path, model, _ in Model.asked}, {("/v1/chat/completions", "fake")})
+        import glob
+        import tempfile
+        self.assertEqual(glob.glob(os.path.join(tempfile.gettempdir(), "dragoman-materials-*")), [])   # the uploads are gone
 
     def test_1_a_finished_job_is_listed_and_what_an_upload_left_is_gone(self):
         async def go():

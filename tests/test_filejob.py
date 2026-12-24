@@ -65,6 +65,20 @@ class JobTest(unittest.TestCase):
         with open(os.path.join(self.dir, "interp.srt"), encoding="utf-8") as f:
             self.assertIn("你好。", f.read())
 
+    def test_the_terms_kept_with_the_job_reach_the_recognizer_and_the_translator(self):
+        from dragoman import jobs
+        jobs.seal(self.dir, {"name": "talk.mp4", "direction": "en", "glossary": "ab" * 16}, [("#MeToo", "我也是"), ("KinyaBERT", "")])
+        seen = {}
+
+        def interpret(x, direction, **kw):
+            seen.update(kw)
+            return fake_result()
+        self.assertEqual(self.run_job(interpret)[0], 0)
+        self.assertEqual(seen["glossary"], [("#MeToo", "我也是"), ("KinyaBERT", "")])   # as they were when it was uploaded
+        os.remove(os.path.join(self.dir, "glossary.json"))
+        self.run_job(interpret)
+        self.assertIsNone(seen["glossary"])
+
     def test_a_failure_is_a_code_and_leaves_no_meta(self):
         def interpret(*a, **kw):
             raise InterpretError("no-speech")
@@ -98,3 +112,27 @@ class JobTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExportTest(unittest.TestCase):
+    def test_a_finished_video_job_becomes_a_video_in_the_downloads_folder_and_never_writes_over_one(self):
+        import av
+        from dragoman.filejob import export, free_stem
+        from dragoman.media import write_m4a
+        from tests.test_media import film, tone
+        with tempfile.TemporaryDirectory() as tmp:
+            folder, dest = os.path.join(tmp, "job"), os.path.join(tmp, "Downloads")
+            os.makedirs(folder)
+            film(os.path.join(tmp, "talk.mp4"))
+            os.rename(os.path.join(tmp, "talk.mp4"), os.path.join(folder, "source"))   # as an upload is kept: no extension
+            write_m4a(os.path.join(folder, "interp.m4a"), tone(4, 24000, hz=300.0), 24000)
+            with open(os.path.join(folder, "meta.json"), "w", encoding="utf-8") as f:
+                json.dump(dict(name="../Talk: one.mp4", direction="en", target="zh",
+                               sentences=[dict(a=0.4, b=1.4, src="Good afternoon.", start=0.5, end=1.5, text="下午好。")]), f)
+            first = export(folder, dest, source=0.0, interp=1.0)
+            second = export(folder, dest)
+            self.assertEqual([os.path.basename(p) for p in (first, second)], ["Talk one.dragoman.mp4", "Talk one.dragoman 2.mp4"])
+            with av.open(first) as c:
+                self.assertEqual([(s.type, s.metadata.get("language")) for s in c.streams][2:], [("subtitle", "zho"), ("subtitle", "eng")])
+            self.assertEqual(os.path.dirname(free_stem(dest, "/etc/passwd")), dest)
+            self.assertTrue(free_stem(dest, "..").endswith("dragoman.dragoman"))

@@ -77,6 +77,28 @@ class HubTest(unittest.TestCase):
         hub.text({"kind": "partial", "text": "半句"})   # passing state: not worth replaying
         self.assertEqual([e["text"] for e in hub.recent()], ["二", "三"])
 
+    def test_someone_coming_back_is_given_what_they_missed_and_nothing_twice(self):
+        hub = Hub(history=2, kept=4)
+        seen = []
+        for t in "一二三四五六":
+            hub.text({"kind": "interp", "text": t})
+            seen.append(hub.recent()[-1]["n"])
+        self.assertEqual(seen, sorted(set(seen)))                                             # numbered, rising
+        self.assertEqual([e["text"] for e in hub.recent(after=seen[3])], ["五", "六"])         # away for two
+        self.assertEqual(hub.recent(after=seen[5]), [])                                       # missed nothing
+        self.assertEqual([e["text"] for e in hub.recent(after=seen[0])], ["三", "四", "五", "六"])   # away for longer than is kept
+        self.assertEqual([e["text"] for e in hub.recent()], ["五", "六"])                      # new here: the last few
+        self.assertEqual([e["text"] for e in hub.recent(after=10**15)], ["五", "六"])          # a number from another world
+
+    def test_the_numbers_of_a_later_broadcast_are_all_higher(self):
+        first, second = Hub(), Hub()
+        first.text({"kind": "interp", "text": "一"})
+        import time
+        time.sleep(0.002)
+        second = Hub()
+        second.text({"kind": "interp", "text": "二"})
+        self.assertGreater(second.recent()[0]["n"], first.recent()[0]["n"])
+
     def test_a_listener_can_switch_channel_and_leave(self):
         hub = Hub()
         a = hub.join("interp")
@@ -179,6 +201,12 @@ class HostCommandTest(unittest.TestCase):
         self.assertEqual(self.ok({"set": "device", "value": None}), ("device", None))
         self.assertIsNone(self.ok({"set": "device", "value": "2; rm"}))
         self.assertIsNone(self.ok({"set": "device", "value": True}))
+
+    def test_a_glossary_is_a_file_that_is_there_or_the_id_of_a_kept_one(self):
+        self.assertEqual(self.ok({"set": "glossary", "value": "ab" * 16}), ("glossary", "ab" * 16))   # whether it is there is said when it is loaded
+        self.assertEqual(self.ok({"set": "glossary", "value": __file__}), ("glossary", __file__))
+        self.assertEqual(self.ok({"set": "glossary", "value": ""}), ("glossary", None))
+        self.assertIsNone(self.ok({"set": "glossary", "value": "/nowhere/terms.tsv"}))
 
     def test_a_key_is_short_text_or_nothing(self):
         self.assertEqual(self.ok({"set": "key", "value": " room 42 "}), ("key", "room 42"))

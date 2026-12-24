@@ -39,6 +39,7 @@ import math
 import os
 import signal
 import socket
+import time
 from collections import deque
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -102,10 +103,15 @@ class Hub:
     """Fans audio frames and text events out to the listeners. Not thread-safe: call it from
     the event loop."""
 
-    def __init__(self, backlog=20, history=30):
+    def __init__(self, backlog=20, history=30, kept=600):
         self.backlog = backlog
         self.listeners = set()
-        self.history = deque(maxlen=history)
+        self.latest = history                # what someone new is shown
+        self.history = deque(maxlen=kept)    # what someone coming back can be given: about ten minutes of talk
+        # every settled piece of text has a number, so that a page whose socket was away (a locked phone goes on
+        # playing over WebRTC while its page sleeps) can ask for what it missed. Started from the clock: a page that
+        # outlives a restart must not hold a number higher than the new ones.
+        self.n = int(time.time() * 1000)
         self.sounding = {}   # channel -> the previous frame had sound
 
     def join(self, channel):
@@ -138,6 +144,8 @@ class Hub:
 
     def text(self, event):
         if event.get("kind") != "partial":
+            self.n += 1
+            event = dict(event, n=self.n)
             self.history.append(event)
         payload = json.dumps(event, ensure_ascii=False)
         for listener in self.listeners:
@@ -151,8 +159,11 @@ class Hub:
             if listener.channel != "pcm16":
                 listener.put_text(payload)
 
-    def recent(self):
-        return list(self.history)
+    def recent(self, after=None):
+        """after: the number of the last text a page has (None: it has none)."""
+        if after is not None and after <= self.n:
+            return [e for e in self.history if e["n"] > after]
+        return list(self.history)[-self.latest:]
 
 
 def seats_for(ip, limit=200):
@@ -180,7 +191,7 @@ def more_files(want=4096):
 async def attend(ws, hub, seats, query, hello, joined=None):
     """One listener's socket, from hello to its end: text, the mu-law of the channel it chose, and
     the negotiation of a WebRTC connection that then carries the sound instead (seats: rtc.Seats or
-    None). query: the parsed query string. hello(sid) -> the first message. joined(listener): told
+    None). query: the parsed query string. hello(sid, after) -> the first message (after: the last text the page has, or None). joined(listener): told
     once, for whoever keeps a book of sockets."""
     import secrets
     channel = query.get("ch", ["interp"])[0]
@@ -202,7 +213,8 @@ async def attend(ws, hub, seats, query, hello, joined=None):
                 await ws.send(item)
     sender = asyncio.ensure_future(send())
     try:
-        await ws.send(hello(sid))
+        after = query.get("after", [""])[0]
+        await ws.send(hello(sid, int(after) if after.isdigit() else None))
         async for msg in ws:
             if not isinstance(msg, str):
                 continue
@@ -297,7 +309,8 @@ def command(raw):
     if what == "glossary":
         if not value:
             return what, None
-        return (what, value) if isinstance(value, str) and os.path.isfile(value) else None
+        from dragoman.glossaries import ID   # a file that is there, or the id of a kept glossary (missing: said when it is loaded)
+        return (what, value) if isinstance(value, str) and (os.path.isfile(value) or ID.fullmatch(value)) else None
     if what == "device":
         return (what, value) if value is None or type(value) is int else None
     if what == "key":
@@ -541,8 +554,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                 for item in listener.take():
                     await ws.send(item)
 
-        def hello(sid=None):
-            return json.dumps(dict(heading(), kind="hello", recent=hub.recent(), rates={"interp": SR_OUT, "source": SR_IN},
+        def hello(sid=None, after=None):
+            return json.dumps(dict(heading(), kind="hello", recent=hub.recent(after), rates={"interp": SR_OUT, "source": SR_IN},
                                    rtc=bool(seats), sid=sid), ensure_ascii=False)
 
         async def listen(ws, query):
@@ -584,8 +597,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                     if asked:
                         obey(*asked)
                     else:   # say so: a path typed wrong would otherwise just do nothing
-                        st.fault = t("这项设置没有被接受。术语表要填这台电脑上存在的文件路径；口令最长 64 个字符。",
-                                     "That setting was not accepted. A glossary must be the path of a file on this machine; "
+                        st.fault = t("这项设置没有被接受。术语表要填这台电脑上存在的文件路径，或一本存着的术语的 id；口令最长 64 个字符。",
+                                     "That setting was not accepted. A glossary must be the path of a file on this machine or the id of a kept one; "
                                      "a key is at most 64 characters.")
                         announce()
             finally:

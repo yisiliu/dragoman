@@ -1,6 +1,8 @@
 """`dragoman file`: a recording in any format FFmpeg reads -> interpretation audio aligned to its
 timeline (+ SRT subtitles). The arguments are parsed by dragoman/cli.py."""
+from dragoman.glossaries import resolve
 from dragoman.i18n import t
+from dragoman.langs import pair
 from dragoman.media import MediaError
 from dragoman.offline import InterpretError, interpret_file
 
@@ -16,7 +18,9 @@ def run(args):
     try:
         res = interpret_file(args.audio, args.direction, args.out, layout=args.layout, clone_audio=args.clone_audio,
                              clone_text=args.clone_text, max_speed=args.max_speed, write_srt=not args.no_srt,
-                             glossary=args.glossary, clone_lang=args.clone_lang)
+                             glossary=resolve(args.glossary, *pair(args.direction)), clone_lang=args.clone_lang)
+    except ValueError as e:   # a glossary id that names nothing
+        raise SystemExit(str(e)) from None
     except (MediaError, InterpretError) as e:
         raise SystemExit(t(*WHY[e.code]) + (f"\n  {e.detail}" if e.detail else "")) from None
     sped = sum(1 for p in res["placements"] if p.speed > 1.001)

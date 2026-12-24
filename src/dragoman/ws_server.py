@@ -63,9 +63,13 @@ async def session(ws, direction, layout, clone_audio, clone_text, glossary, voic
     import websockets
     loop = asyncio.get_running_loop()
     texts = asyncio.Queue()
-    li = LiveInterpreter(direction, layout=layout, on_text=lambda ev: loop.call_soon_threadsafe(texts.put_nowait, ev),
-                         clone_audio=clone_audio, clone_text=clone_text, glossary=glossary, voices=voices,
-                         clone_lang=clone_lang)
+    try:
+        li = LiveInterpreter(direction, layout=layout, on_text=lambda ev: loop.call_soon_threadsafe(texts.put_nowait, ev),
+                             clone_audio=clone_audio, clone_text=clone_text, glossary=glossary, voices=voices,
+                             clone_lang=clone_lang)
+    except ValueError as e:   # a glossary that names nothing: said, as a start that fails is
+        await ws.send(json.dumps({"kind": "error", "text": str(e)}, ensure_ascii=False))
+        return await ws.close(1011, "the session could not start")
     starting = asyncio.create_task(asyncio.to_thread(li.start))  # loads models: off the event loop
     ready = asyncio.Event()
 

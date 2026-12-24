@@ -51,13 +51,13 @@ def pick_one_alternative(text):
     return m.group(1).strip() if m else text
 
 
-def transcribe(x16k, direction, asr_dir, max_sec=8.0, min_sec=3.0, progress=None):
+def transcribe(x16k, direction, asr_dir, max_sec=8.0, min_sec=3.0, progress=None, glossary=None):
     """-> [(start, end, text)] sentences on the file's clock, timed by when their words
     first appeared in the recognizer's partials; sentences longer than max_sec are cut at
     clause punctuation so each placed segment stays close to its own source."""
     chunks = (x16k[i:i + 1600] for i in range(0, len(x16k), 1600))
     out, partials, total, told = [], [], len(x16k) / SR_IN, -1.0
-    for ev in asr_events(chunks, direction, model_dir=asr_dir):
+    for ev in asr_events(chunks, direction, model_dir=asr_dir, glossary=glossary):
         if ev[0] == "partial":
             partials.append((ev[1], ev[2]))
         elif ev[0] == "final":
@@ -103,6 +103,7 @@ def synthesize_all(translations, synth, progress=None, log=print):
     """synth(i, text) -> float32 audio. -> (one array a sentence, indexes left silent because
     their synthesis failed). A job is not lost to one bad sentence; it is when none can be said."""
     speech, silent = [], []
+    t0, heard = time.perf_counter(), 0
     for i, text in enumerate(translations):
         audio = np.zeros(0, np.float32)
         if text.strip():
@@ -112,6 +113,12 @@ def synthesize_all(translations, synth, progress=None, log=print):
                 log(f"      sentence {i + 1} not synthesized: {e}")
                 silent.append(i)
         speech.append(audio)
+        heard += len(audio)
+        if (i + 1) % 50 == 0 and heard:
+            # the voice has run at half its speed for minutes at a time with nothing in this process changing
+            # (2026-12-24, cause not found): the log says when
+            log(f"      {i + 1} sentences; the last 50 took {(time.perf_counter() - t0) / (heard / SR_OUT):.2f} s per second of speech")
+            t0, heard = time.perf_counter(), 0
         if progress:
             progress("synthesize", i + 1, len(translations), "")
     said = sum(1 for text in translations if text.strip())
@@ -164,7 +171,7 @@ def interpret(x, direction, max_speed=1.3, clone_audio=None, clone_text=None, cl
         sentences = [tuple(s) for s in sentences]
     else:
         log(f"[1/4] transcribing with {os.path.basename(p['asr_dir'])}")
-        sentences = transcribe(x, direction, p["asr_dir"], progress=progress)
+        sentences = transcribe(x, direction, p["asr_dir"], progress=progress, glossary=glossary)
         if not sentences:
             raise InterpretError("no-speech")
         if saved is not None:
@@ -177,9 +184,9 @@ def interpret(x, direction, max_speed=1.3, clone_audio=None, clone_text=None, cl
         mt_server.ensure()
     elif not mt_server.alive(p["mt_port"], p["mt_model"]):
         raise InterpretError("mt", f"no translation server on port {p['mt_port']}")
-    from dragoman.glossary import load
+    from dragoman.glossary import given
     mt = MtClient(f"http://127.0.0.1:{p['mt_port']}/v1/chat/completions", style=p["mt_style"],
-                  glossary=load(glossary) if glossary else ())  # R2T2 has no hotwords: translation side only
+                  glossary=given(glossary))  # the recognizer got the source terms as its prompt (glossary.context)
     log("[2/4] translating")
     translations = translate_all(
         sentences, lambda history, text: pick_one_alternative(mt.translate_prefix(lp, history, "", text, "", True)),

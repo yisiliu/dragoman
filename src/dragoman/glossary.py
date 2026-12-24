@@ -28,6 +28,35 @@ def load(path):
     return terms
 
 
+def given(glossary):
+    """What a caller hands over as "the glossary" -> [(source, target)]: the path of a file, or
+    the pairs themselves (a glossary kept by the page: glossaries.pairs)."""
+    if not glossary:
+        return []
+    if isinstance(glossary, str):
+        return load(glossary)
+    return [(s, t) for s, t in glossary]
+
+
+def context(terms, limit=1000):
+    """The source terms as the text an LLM-based recognizer (R2T2) is given as its system prompt: it
+    has no hotword boosting, but it spells what it has just read. On the ACL talks (16 min, 46 terms of
+    which 23 are never said, 561 characters) terms heard went from 77 to 100 of 107 and WER from 10.3%
+    to 8.5%, with 4 false mentions against 1; single run each, 2026-12-24. Longer lists were not
+    measured, and every step reads the prompt again: hence the limit, in characters."""
+    return ", ".join(prompted(terms, limit))
+
+
+def prompted(terms, limit=1000):
+    """The source terms context() uses: the first that fit, each once."""
+    out, size = [], 0
+    for src, _ in terms:
+        if src and src not in out and size + len(src) + 2 <= limit:
+            out.append(src)
+            size += len(src) + 2
+    return out
+
+
 def _norm(text, lang):
     text = _PUNCT.sub(" ", text).lower()
     return f" {' '.join(text.split())} " if spaced(lang) else re.sub(r"\s+", "", text)

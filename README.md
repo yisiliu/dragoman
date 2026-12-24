@@ -142,6 +142,7 @@ The models and tools are not part of this repository; each is used under its own
 | NetEase Youdao Model Use License Agreement, not an OSI licence | Confucius4-R2T2 (offline ASR, `dragoman file` only) |
 | MIT | silero-vad, llama.cpp |
 | BSD-3-Clause; the FFmpeg libraries inside its wheel are a GPL build (x264, x265) | PyAV (reads recordings and video, `dragoman file` and the file page) |
+| BSD-3-Clause | pypdf (the text of a PDF among a meeting's materials) |
 | BSD-3-Clause (aiortc, aioice, pylibsrtp), Apache-2.0 (cryptography, pyOpenSSL, google-crc32c), MIT (pyee, ifaddr), ISC (dnspython) | aiortc and what it brings: WebRTC for the listeners of a broadcast |
 
 The audio in `bench/fixtures/` and `src/dragoman/assets/` was synthesised with the preset voices of Qwen3-TTS CustomVoice (Apache-2.0); the voice-pool clips were then time-stretched. None of it is a recording of a real person.
