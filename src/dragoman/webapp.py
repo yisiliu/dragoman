@@ -9,8 +9,16 @@ One long-running service on this machine only:
                                        "free_bytes", "error", "plan", "last"} at once and on every
                                        change, and the lines of `dragoman setup --json` while the
                                        models download
-                                   page -> server  {"do": "install" | "retry" | "quit"}
+                                   page -> server  {"do": "install" | "retry" | "quit"}, and about
+                                       files {"do": "file-cancel" | "file-clear"},
+                                       {"do": "file-delete" | "file-retry", "id"}
     ws://127.0.0.1:8780/live       the `dragoman serve` protocol (ws_server), one session at a time
+    ws://127.0.0.1:8780/file       an upload: {"name", "size", "direction"}, answered {"kind": "go",
+                                   "id"}; then the file in binary messages of at most 1 MiB, each
+                                   answered {"kind": "got", "bytes"} (the page waits for it: a
+                                   browser's send() has no backpressure); {"kind": "done", "id"}
+                                   when it is whole, and the job starts
+    http://127.0.0.1:8780/files/<id>/<interp.m4a | source.m4a | source.srt | interp.srt | meta.json>
 
 phase: need-setup -> installing -> starting (the translation server loads, ~20 s) -> ready;
 failed from installing or starting, and "install" tries again from there.
@@ -18,12 +26,17 @@ failed from installing or starting, and "install" tries again from there.
 It starts without any model, so the page can show the download. The download is a child process
 (`dragoman setup --json`): ending the service ends it, and the next start resumes the partial
 files. The service ends when the page says quit, or when no page has been connected for ten
-minutes outside a download (the translation server holds about 18 GB).
+minutes outside a download or a file job (the translation server holds about 18 GB).
+
+A file job (jobs.py) is a child too, `python -m dragoman.filejob <folder>`: it loads MLX, which
+this process must not. One thing at a time: `busy` is "live", "upload" or "job", claimed before
+the first await of whoever takes it. The child ends when this process does (its stdin closes).
 
 Who may talk to it: a fixed port on this machine is within reach of every web page open in a
 browser here. Requests must be addressed to 127.0.0.1:<port> (a name that resolves here - DNS
-rebinding - arrives with its own Host), both sockets want exactly this page's Origin, GET only
-ever returns static content, and the page may not be framed.
+rebinding - arrives with its own Host), the sockets want exactly this page's Origin, and the page
+may not be framed. GET returns static content and, under /files/, the results of a job named by
+its random id: same-origin only (Cross-Origin-Resource-Policy, Sec-Fetch-Site), never the upload.
 This module must not import mlx (see tts_worker).
 """
 import asyncio
@@ -63,18 +76,18 @@ def origin_ok(origin, port=PORT):
 
 
 def command(raw):
-    """What a message on /control asks for: "install", "retry", "quit", or None."""
+    """What a message on /control asks for: "install", "retry", "quit", "cast-stop", or None."""
     try:
         msg = json.loads(raw)
     except (TypeError, ValueError):
         return None
     what = msg.get("do") if isinstance(msg, dict) else None
-    return what if what in ("install", "retry", "quit") else None
+    return what if what in ("install", "retry", "quit", "cast-stop") else None
 
 
-def idle_expired(phase, clients, idle_since, now, limit=IDLE):
-    """Nobody is looking and nothing is being fetched or loaded for `limit` seconds."""
-    if clients or phase in ("installing", "starting"):
+def idle_expired(phase, clients, idle_since, now, limit=IDLE, busy=None):
+    """Nobody is looking and nothing is being fetched, loaded or worked on for `limit` seconds."""
+    if clients or busy or phase in ("installing", "starting"):
         return False
     return now - idle_since >= limit
 
@@ -86,12 +99,22 @@ class State:
         self.phase, self.error, self.plan, self.last = "need-setup", None, None, None
         self.failed_at = None   # "setup" | "translation"
         self.missing = self.free = 0
+        self.files = dict(busy=None, job=None, files=[], file_ready=False, cast=None)   # see tell()
         self.on_change = on_change
 
     def snapshot(self):
         return dict(kind="state", phase=self.phase, missing_bytes=self.missing, free_bytes=self.free,
                     error=self.error, failed_at=self.failed_at,
-                    plan=self.plan, last=self.last)   # plan, last: a page opened mid-download
+                    plan=self.plan, last=self.last,   # plan, last: a page opened mid-download
+                    **self.files)
+
+    def tell(self, **files):
+        """busy: None | "live" | "upload" | "job" | "room"; cast: None | "on" | "lost" | "ending" (a broadcast, and
+        whether a page is bringing it sound; its address and key are not here - "copy the diagnostics"
+        copies this whole); job: jobs.Job.snapshot() of the job under way or
+        just ended; files: jobs.scan(); file_ready: check_report()["file_ready"]."""
+        self.files.update(files)
+        self.on_change(self.snapshot())
 
     def _go(self, phase, error=None):
         self.phase, self.error = phase, error
@@ -100,6 +123,7 @@ class State:
 
     def begin(self, report, missing_bytes, free_bytes):
         self.missing, self.free = missing_bytes, free_bytes
+        self.files["file_ready"] = bool(report.get("file_ready"))
         return self._go("starting" if report["live_ready"] else "need-setup")
 
     def measure(self, missing_bytes, free_bytes):
@@ -150,11 +174,14 @@ def serve(port=PORT, idle=IDLE):
     from websockets.datastructures import Headers
     from websockets.http11 import Response
 
-    from dragoman import mt_server, setup_models, ws_server
+    import numpy as np
+
+    from dragoman import jobs, mt_server, room as rooms, setup_models, ws_server
     from dragoman.cli import check_items, check_report
     from dragoman.config import MODELS
 
     ours = mt_server.MT_PORT != 8090   # never signal the server a terminal session shares
+    root = jobs.files_dir()
     leaving = threading.Event()
 
     def stop_translation():
@@ -184,7 +211,7 @@ def serve(port=PORT, idle=IDLE):
     async def main():
         loop = asyncio.get_running_loop()
         controls, tasks = set(), set()
-        box = dict(setup=None, live=None, idle_since=loop.time())
+        box = dict(setup=None, live=None, idle_since=loop.time(), busy=None, job=None, proc=None, cancelled=False, upload=None, room=None, cast=None, lost=0.0, awake=None)
 
         def spawn(coro):
             task = asyncio.ensure_future(coro)
@@ -240,14 +267,98 @@ def serve(port=PORT, idle=IDLE):
                     state.setup_event(ev)
             code = await proc.wait()
             box["setup"] = None
+            # what was just downloaded may be what files were waiting for
+            report = await asyncio.to_thread(lambda: check_report(check_items(), "start"))
+            state.tell(file_ready=bool(report.get("file_ready")))
             if code and not failed:
                 state.setup_event(dict(kind="failed", path="", reason=f"setup exited with {code}"))
+
+        def busy(what):
+            """Claim or release the one slot, and say so. No await in here or before it."""
+            box["busy"] = what
+            if what is None:
+                box["idle_since"] = loop.time()
+            job = box["job"]
+            state.tell(busy=what, job=job.snapshot() if job else None, files=jobs.scan(root, busy=held()))
+
+        def held():
+            """The folders nothing may remove or offer: the upload arriving, the job being worked on."""
+            ids = {box["upload"]} if box["upload"] else set()
+            if box["job"] and box["busy"] == "job":
+                ids.add(box["job"].id)
+            return ids
+
+        async def run_job(job_id, head):
+            """box["busy"] is already "job" (or "upload", from the socket that just finished)."""
+            folder = jobs.folder_of(root, job_id)
+            job = box["job"] = jobs.Job(job_id, str(head.get("name", "")), head["direction"])
+            box["cancelled"] = False
+            code = proc = None
+            blame = "mt"
+            try:
+                busy("job")
+                if not await asyncio.to_thread(mt_server.alive):   # it died since the page loaded
+                    await asyncio.to_thread(start_translation)
+                blame = "crashed"
+                with open(os.path.join(folder, "log.txt"), "ab") as log:
+                    proc = box["proc"] = await asyncio.create_subprocess_exec(
+                        sys.executable, "-m", "dragoman.filejob", folder,
+                        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=log)
+                if box["cancelled"]:   # asked for while the translation server was being started
+                    proc.terminate()
+                try:   # the Mac does not fall asleep in the middle of an hour's work
+                    await asyncio.create_subprocess_exec("/usr/bin/caffeinate", "-i", "-w", str(proc.pid))
+                except OSError:
+                    pass
+                async for line in proc.stdout:
+                    if job.line(line):
+                        broadcast(dict(kind="job", **job.snapshot()))
+                code = await proc.wait()
+            except Exception as e:   # no translation server, no child, or a line from it that cannot be read
+                if proc and proc.returncode is None:
+                    proc.terminate()
+                    await proc.wait()
+                job.result = dict(ok=False, error=blame, detail=str(e))
+            box["proc"] = None
+            try:
+                job.ended(code if code is not None else 1, cancelled=box["cancelled"])
+                if box["cancelled"]:
+                    jobs.delete(root, job_id)
+                    box["job"] = None
+                elif job.state == "failed":
+                    job.detail = "\n\n".join(x for x in (job.detail, log_tail(os.path.join(folder, "log.txt"))) if x)
+            finally:   # whatever happened, the slot is free again
+                busy(None)
+
+        def job_command(what, job_id):
+            if what == "file-cancel" and box["busy"] == "job":
+                box["cancelled"] = True
+                try:
+                    if box["proc"]:
+                        box["proc"].terminate()
+                except ProcessLookupError:
+                    pass
+            elif what == "file-clear" and not box["busy"]:
+                box["job"] = None
+                busy(None)
+            elif what == "file-delete" and jobs.delete(root, job_id, busy=held()):
+                if box["job"] and box["job"].id == job_id:
+                    box["job"] = None
+                state.tell(job=box["job"].snapshot() if box["job"] else None, files=jobs.scan(root, busy=held()))
+            elif what == "file-retry" and not box["busy"] and state.phase == "ready" and state.files["file_ready"]:
+                folder = jobs.folder_of(root, job_id)
+                head = jobs._json(os.path.join(folder, "job.json"))
+                if head and head.get("direction") in jobs.DIRECTIONS and not os.path.exists(os.path.join(folder, "meta.json")):
+                    box["busy"] = "job"
+                    spawn(run_job(job_id, head))
 
         async def control(ws):
             controls.add(ws)
             try:
                 if state.phase in ("need-setup", "failed"):
                     state.measure(*await asyncio.to_thread(measure))
+                if box["job"]:   # the clock in it has moved on
+                    state.files["job"] = box["job"].snapshot()
                 await ws.send(json.dumps(state.snapshot(), ensure_ascii=False))
                 async for raw in ws:
                     what = command(raw) if isinstance(raw, str) else None
@@ -255,6 +366,12 @@ def serve(port=PORT, idle=IDLE):
                         spawn(run_setup())
                     elif what == "quit":
                         loop.call_soon(leave)
+                    elif what == "cast-stop":
+                        if box["cast"] is not None:
+                            await box["cast"].close(1000, "stopped")   # its handler sees the room gone and frees nothing twice
+                        await end_room()
+                    elif isinstance(raw, str) and (about := jobs.file_command(raw)):
+                        job_command(*about)
             except websockets.ConnectionClosed:
                 pass
             finally:
@@ -268,26 +385,208 @@ def serve(port=PORT, idle=IDLE):
         async def live(ws):
             if state.phase != "ready":
                 return await refuse(ws, t("还没准备好。", "Not ready yet."))
-            for _ in range(150):   # Stop then Start: the session that just lost its client takes a moment to unload
-                if not box["live"] or box["live"].state.name == "OPEN":
-                    break
-                await asyncio.sleep(0.1)
-            if box["live"]:   # each session loads a recognizer and a TTS model of its own
+            await unloading()
+            if box["busy"] == "live":   # each session loads a recognizer and a TTS model of its own
                 return await refuse(ws, t("已经有一路同传在进行（另一个标签页？）。", "An interpretation is already running (another tab?)."))
+            if box["busy"]:
+                return await refuse(ws, taken())
             p, err = ws_server.session_params(ws.request.path, dict(direction="en", layout="mono", voices="pool"))
             if err:
                 await ws.send(json.dumps({"kind": "error", "text": err}))
                 return await ws.close(1008, err[:120])
             box["live"] = ws
+            box["busy"] = "live"
             try:
+                busy("live")
                 await ws_server.session(ws, p["direction"], p["layout"], None, None, None, p["voices"])
             finally:
                 box["live"] = None
+                busy(None)
+
+        def taken():
+            """Why the one slot is not free, in words."""
+            return {"room": t("正在广播。停止广播后再开始。", "A broadcast is running. Stop it first."),
+                    "live": t("已经有一路同传在进行（另一个标签页？）。", "An interpretation is already running (another tab?).")
+                    }.get(box["busy"], t("正在翻译一个文件，做完再开始。", "A file is being interpreted; start when it is done."))
+
+        async def open_room(direction):
+            from dragoman.api import LiveInterpreter
+            from dragoman.broadcast import lan_address
+            at = os.environ.get("DRAGOMAN_ROOM_HOST") or await asyncio.to_thread(lan_address)   # the variable: tests, offline
+            if at == "127.0.0.1" and not os.environ.get("DRAGOMAN_ROOM_HOST"):
+                raise RuntimeError(t("这台电脑没有连上局域网，别人连不进来。连上 Wi-Fi 再试。",
+                                     "This computer is not on a local network, so nobody could connect. Join the Wi-Fi and try again."))
+            room = rooms.Room()
+            li = LiveInterpreter(direction, layout="mono", voices="pool",
+                                 on_text=lambda ev: loop.call_soon_threadsafe(room.hub.text, ev))
+            try:   # a start that fails half-way has already loaded the voice
+                await asyncio.to_thread(li.start)
+                room.li = li
+                await room.open(at)
+            except Exception:
+                room.li = None
+                try:
+                    await asyncio.to_thread(li.close, False)
+                except Exception:   # it had not got far enough to have anything to close; the first error is the one to tell
+                    pass
+                raise
+            try:   # no audio runs with the display asleep, and a lectern laptop is not touched for an hour
+                box["awake"] = await asyncio.create_subprocess_exec("/usr/bin/caffeinate", "-d", "-w", str(os.getpid()))
+            except OSError:
+                pass
+            return room
+
+        async def end_room():
+            room, box["room"] = box["room"], None
+            if room is None:
+                return
+            if box["awake"]:
+                try:
+                    box["awake"].terminate()
+                except ProcessLookupError:
+                    pass
+                box["awake"] = None
+            state.tell(cast="ending")   # closing says what was heard first: up to 30 s in which this is neither on nor lost
+            await room.close()
+            state.files["cast"] = None
+            busy(None)
+
+        async def grace(room):
+            """The page that brought the sound is gone: the door stays open this long for it to come back."""
+            await asyncio.sleep(rooms.GRACE)
+            if box["room"] is room and box["cast"] is None and loop.time() - box["lost"] >= rooms.GRACE - 0.5:
+                await end_room()
+
+        async def cast(ws):
+            """WS /room?direction=..: the host's page brings the microphone (16 kHz int16) and gets back
+            {"kind": "ready", "address", "qr", ...}, then text events and {"kind": "stats"} twice a
+            second - no audio: the host does not listen. "STOP" ends the broadcast; a connection that
+            just closes leaves it waiting (rooms.GRACE) for a page to connect again."""
+            if state.phase != "ready":
+                return await refuse(ws, t("还没准备好。", "Not ready yet."))
+            await unloading()
+            room = box["room"]
+            if room is not None and box["cast"] is not None:
+                return await refuse(ws, t("这场广播已经有声音来源了（另一个标签页？）。", "This broadcast already has its source (another tab?)."))
+            if room is None:
+                if box["busy"]:
+                    return await refuse(ws, taken())
+                p, err = ws_server.session_params(ws.request.path, dict(direction="en", layout="mono", voices="pool"))
+                if err:
+                    await ws.send(json.dumps({"kind": "error", "text": err}))
+                    return await ws.close(1008, err[:120])
+                box["busy"], box["cast"] = "room", ws   # before any await
+                try:
+                    busy("room")
+                    room = box["room"] = await open_room(p["direction"])
+                except Exception as e:
+                    box["cast"] = None
+                    busy(None)
+                    await tell(ws, json.dumps({"kind": "error", "text": str(e)}, ensure_ascii=False))
+                    return await ws.close(1011, "the broadcast could not start")
+            box["cast"] = ws
+            state.tell(cast="on")
+            listener = room.hub.join("host")
+            stop = False
+
+            async def out():
+                await ws.send(json.dumps(dict(room.access(), kind="ready"), ensure_ascii=False))
+                while True:
+                    await ws.send(json.dumps(room.stats()))
+                    try:
+                        await asyncio.wait_for(listener.wake.wait(), 0.5)
+                    except TimeoutError:
+                        pass
+                    for item in listener.take():
+                        await ws.send(item)
+            sender = asyncio.ensure_future(out())
+            try:
+                async for msg in ws:
+                    if isinstance(msg, bytes):
+                        try:
+                            await room.feed(np.frombuffer(msg, dtype="<i2").astype(np.float32) / 32768.0)
+                        except ValueError:   # half a sample: not ours
+                            continue
+                        except RuntimeError as e:   # the recognizer or the voice died
+                            await tell(ws, json.dumps({"kind": "error", "text": str(e)}, ensure_ascii=False))
+                            stop = True
+                            break
+                    elif msg == "STOP":
+                        stop = True
+                        break
+            except websockets.ConnectionClosed:
+                pass
+            finally:
+                sender.cancel()
+                room.hub.leave(listener)
+                box["cast"] = None
+                if box["room"] is room:
+                    if stop or leaving.is_set():
+                        await end_room()
+                    else:
+                        box["lost"] = loop.time()
+                        state.tell(cast="lost")
+                        spawn(grace(room))
+
+        async def unloading():
+            """Stop then Start, or Stop then a file: the session that just lost its client takes a moment to unload."""
+            for _ in range(150):
+                if not box["live"] or box["live"].state.name == "OPEN":
+                    break
+                await asyncio.sleep(0.1)
+
+        async def upload(ws):
+            if state.phase != "ready" or not state.files["file_ready"]:
+                return await refuse(ws, t("还没准备好。", "Not ready yet."))
+            await unloading()
+            if box["busy"]:
+                return await refuse(ws, t("Dragoman 正忙：一次只做一件事。", "Dragoman is busy: one thing at a time."))
+            box["busy"] = "upload"
+            folder = job_id = None
+
+            def recv():   # a page that stops sending must not hold the slot for ever
+                return asyncio.wait_for(ws.recv(), 60)
+            try:
+                busy("upload")
+                head, why = jobs.header(await recv())
+                if head is None:
+                    return await ws.close(1008, f"bad upload header: {why}")
+                if not jobs.room(head["size"], await asyncio.to_thread(_free, root)):
+                    await ws.send(json.dumps({"kind": "error", "code": "disk"}))
+                    return await ws.close(1008, "not enough disk space")
+                job_id, folder = await asyncio.to_thread(jobs.new, root)
+                box["upload"] = job_id
+                await ws.send(json.dumps({"kind": "go", "id": job_id}))
+                got = 0
+                with open(os.path.join(folder, "source"), "wb") as f:
+                    while got < head["size"]:
+                        chunk = await recv()
+                        if not isinstance(chunk, bytes) or not chunk or got + len(chunk) > head["size"]:
+                            return await ws.close(1008, "not the file that was announced")
+                        await asyncio.to_thread(f.write, chunk)
+                        got += len(chunk)
+                        await ws.send(json.dumps({"kind": "got", "bytes": got}))
+                await asyncio.to_thread(jobs.seal, folder, head)
+                await ws.send(json.dumps({"kind": "done", "id": job_id}))
+                box["busy"] = "job"   # no await between here and the task: the slot never shows free
+                spawn(run_job(job_id, head))
+            except websockets.ConnectionClosed:   # the page went away mid-upload
+                pass
+            except TimeoutError:
+                await ws.close(1008, "the upload stalled")
+            except OSError as e:   # the disk filled up
+                await tell(ws, json.dumps({"kind": "error", "code": "disk", "text": str(e)}))
+            finally:
+                box["upload"] = None
+                if box["busy"] == "upload":
+                    if folder:
+                        await asyncio.to_thread(jobs.delete, root, job_id)
+                    busy(None)
 
         async def handler(ws):
             if not origin_ok(ws.request.headers.get("Origin"), port):
                 return await ws.close(1008, "this socket is for the page at 127.0.0.1")
-            route = {"/control": control, "/live": live}.get(urlparse(ws.request.path).path)
+            route = {"/control": control, "/live": live, "/file": upload, "/room": cast}.get(urlparse(ws.request.path).path)
             if route is None:
                 return await ws.close(1008, "no such socket")
             await route(ws)
@@ -308,34 +607,51 @@ def serve(port=PORT, idle=IDLE):
                 name, ctype = STATIC[path]
                 with open(os.path.join(WEB, name), "rb") as f:
                     body = f.read()
+            elif (result := jobs.served(root, path)) and jobs.same_site(request.headers.get("Sec-Fetch-Site")):
+                with open(result[0], "rb") as f:   # tens of MB at most: the page takes it whole, as a Blob
+                    body, ctype = f.read(), result[1]
             else:
                 return connection.respond(404, "not found\n")
             return Response(200, "OK", Headers([
                 ("Content-Type", ctype), ("Content-Length", str(len(body))), ("Cache-Control", "no-store"),
-                ("X-Content-Type-Options", "nosniff"),
+                ("X-Content-Type-Options", "nosniff"), ("Cross-Origin-Resource-Policy", "same-origin"),
                 ("Content-Security-Policy", "frame-ancestors 'none'")]), body)   # no other site may frame the page
 
         async def watch():
             while True:
                 await asyncio.sleep(min(5, idle / 2))
-                if idle_expired(state.phase, len(controls), box["idle_since"], loop.time(), idle):
+                if idle_expired(state.phase, len(controls), box["idle_since"], loop.time(), idle, box["busy"]):
                     loop.call_soon(leave)   # not from inside this task: that logs "exception was never retrieved"
                     return
 
+        # cli.py turns SIGTERM into SystemExit from a signal handler, which Python runs between any two
+        # bytecodes - also inside a __del__, where every exception is swallowed ("Exception ignored in
+        # _SelectorTransport.__del__ ... SystemExit: 143"). The signal was then simply lost and the
+        # service stayed, translation server and all: 3 of about 15 runs of bench/cast_e2e.py, each
+        # right after a broadcast had closed its listeners' connections. As a loop callback it cannot
+        # land inside anything.
+        import signal
+        loop.add_signal_handler(signal.SIGTERM, leave)
         try:
-            async with websockets.serve(handler, "127.0.0.1", port, process_request=http, max_size=None):
+            async with websockets.serve(handler, "127.0.0.1", port, process_request=http, max_size=2 * jobs.CHUNK):
                 print(f">>> http://127.0.0.1:{port}/", flush=True)
                 items = check_items()
+                state.files["files"] = jobs.scan(root)   # also clears what a crash left of an upload
                 state.begin(check_report(items, "start"), *measure())
                 spawn(watch())
                 await asyncio.Future()
         finally:   # quit, idle, SIGTERM, Ctrl-C
             leaving.set()
-            if box["setup"]:
-                try:
-                    box["setup"].terminate()
-                except ProcessLookupError:   # it ended a moment ago
-                    pass
+            for child in (box["setup"], box["proc"], box["awake"]):   # the job child would also go when its stdin closes
+                if child:
+                    try:
+                        child.terminate()
+                    except ProcessLookupError:   # it ended a moment ago
+                        pass
+            room, box["room"] = box["room"], None
+            if room and room.li:   # its recognizer and voice are processes this one would wait for
+                li, room.li = room.li, None
+                li.close(False)
             stop_translation()
 
     try:

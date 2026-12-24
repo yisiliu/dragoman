@@ -114,7 +114,7 @@ main() {
   { cat "$TMP/$lock" && printf './%s --hash=sha256:%s\n' "$wheel" "$wheel_sha"; } > "$TMP/all.lock"
   (cd "$TMP" && "$UV" pip sync --quiet --python "$E/venv/bin/python" --require-hashes all.lock) ||
     die "安装时出错（多半是网络）。" "The installation failed (most often the network)."
-  "$E/venv/bin/python" -c "import dragoman.webapp" || die "装好的引擎运行不了。" "The installed engine does not run."
+  "$E/venv/bin/python" -c "import dragoman.webapp, av" || die "装好的引擎运行不了。" "The installed engine does not run."
   rm -rf "$E/cache"
 
   step "放图标：$APP" "Placing the icon: $APP"
@@ -178,6 +178,7 @@ case "$answer" in
   # In the default place the engine finds the models by itself (also a folder an earlier command-line
   # install already filled); an install somewhere else keeps its models next to it.
   [ "$H" = "$HOME/Library/Application Support/Dragoman" ] || export DRAGOMAN_MODELS="${DRAGOMAN_MODELS:-$H/models}"
+  export DRAGOMAN_FILES="${DRAGOMAN_FILES:-$H/files}"   # the files the page interprets and their results
   [ -f "$LOG" ] && mv -f "$LOG" "$LOG.1"   # the run before this one: what a "did not start" is usually about
   nohup "$H/engine/venv/bin/python" -m dragoman app > "$LOG" 2>&1 < /dev/null &
   n=0

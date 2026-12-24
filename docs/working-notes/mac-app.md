@@ -120,3 +120,18 @@
 ## 待办：音频输入的预处理（用户 2026-12-19 提出）
 
 用户原话："然后考虑对我们的音频输入要不要做一些 preprocessing，比如说 VAD/降噪/等等。" 排在 web app 第 1 块之后。第一轮测量做了（`bench/prebench.py`，数字在 `docs/TECH-STACK.md` §2026-12-19 音量、噪声、混响）：电平只在 −65 dBFS 以下伤英文；稳态噪声 10 dB 信噪比以下、混响 0.8 s 以上、任何背景人声才有明显代价；VAD 在背景人声下收不了句。第一遍把噪声按整条流的平均功率加，英文全是 60–80% 的假数字——FLEURS 英文句子电平分两堆，差 35 dB，轻的被直接埋掉；改成每句先拉齐。第二轮（用户同意下载 GTCRN、浏览器对比要短）：GTCRN 在每个条件上都让识别更差，不采用；Chrome 的自动增益把 −65 dBFS 的英文从 35.5% 救回 16.3%，降噪没量出帮助。剩下一个候选：页面打开 `autoGainControl`，等真麦克风验证。用户同意预处理排在第 2 块（文件翻译）之后。要回答的是"哪一种预处理在哪种输入上让识别变好或变差"，按先量后改做，不凭感觉加。
+
+## 第 2 块（文件翻译）进度（2026-12-20 起）
+
+设计：`docs/superpowers/specs/2026-12-20-web-app-block2-design.md`（用户同意三项决定；两份审阅合并后的定稿）。`av==19.1.0` 已装进 asr-cn（用户同意）。
+
+任务顺序（做完一项在这里打勾）：
+
+- [x] 1. `media.py`（decode / stretch / write_m4a）+ 单测；`offline*.py` 不再调 ffmpeg；`check` 去 ffmpeg、加 av 和 `file_ready`；`pyproject` 加 av、版本 0.2.0
+- [x] 2. 任务模式（落地为 `python -m dragoman.filejob <dir>`）：进度回调、检查点（sentences / translations）、输出（两个 m4a、两个 srt、meta.json 最后写）、错误代码、stdin EOF 退出、不自己起翻译 server、单句合成失败留空
+- [x] 3.（57 分钟和 trim_head 没量，见 TECH-STACK 2026-12-20）量：75 s / 10 min / 60 min 的用时和内存；不停顿或带音乐的录音；`trim_head` 开关
+- [x] 4. `jobs.py` + `webapp.py`：占用标记、`/file` 上传、`GET /files/…`、子进程管理（caffeinate、finally 清理）、快照、空闲退出
+- [x] 5. 页面：实时 / 文件切换、文件页五种样子、播放器、`app-logic.js` + JS 单测
+- [x] 6. `bench/file_e2e.py`（--restart PASS）；wheel 0.2.0 + 锁文件已打并用安装脚本装过（scratchpad/release3，未发布）；文档（已改）；`install.sh`（已改）；重打 wheel 和锁文件并用安装脚本装一遍
+- [ ] 7. 带译音的视频文件（可砍）
+- [x] 8.（审阅 + 修完；发布等用户）独立审阅、修、向用户报告（发布要用户点头）

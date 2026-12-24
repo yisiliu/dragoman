@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dragoman"
-version = "0.1.0"
+version = "0.2.0"
 description = "Local simultaneous speech interpretation on Apple Silicon (Chinese, English, Spanish)"
 readme = "README.md"
 license = "GPL-3.0-or-later"
@@ -19,7 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
-# the versions this project is measured with; also needed outside pip: ffmpeg, and the models and
+# the versions this project is measured with; also needed outside pip: the models and
 # llama.cpp build that `dragoman setup` downloads
 dependencies = [
     "numpy==2.5.2",
@@ -28,7 +28,9 @@ dependencies = [
     "sounddevice==0.5.6",
     "soundfile==0.14.0",
     "websockets==17.2",
+    "av==19.1.0",      # FFmpeg's libraries in a wheel: reads any recording, atempo, AAC (dragoman file)
     "segno==1.6.6",   # the QR code of the listener address (broadcast)
+    "aiortc==1.18.0",  # WebRTC for a broadcast's listeners: what a locked iPhone goes on playing (room.py, rtc.py)
     "mlx==0.32.5",
     "mlx-audio==0.6.9",
     "transformers==5.15.1",   # pulled in by mlx-audio; pinned to the measured version

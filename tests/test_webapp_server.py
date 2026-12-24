@@ -19,10 +19,12 @@ def free_port():
         return s.getsockname()[1]
 
 
-def get(port, path, host=None):
+def get(port, path, host=None, headers=()):
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     conn.putrequest("GET", path, skip_host=True)
     conn.putheader("Host", host or f"127.0.0.1:{port}")
+    for name, value in headers:
+        conn.putheader(name, value)
     conn.endheaders()
     r = conn.getresponse()
     out = r.status, dict(r.getheaders()), r.read()
@@ -45,12 +47,23 @@ class AppEnvTest(unittest.TestCase):
         self.assertEqual(env, {})
 
 
+DONE, HALF = "d" * 32, "e" * 32
+
+
 class ServerTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.port = free_port()
-        env = dict(os.environ, DRAGOMAN_MODELS=cls.tmp.name, DRAGOMAN_LANG="en")
+        cls.files = os.path.join(cls.tmp.name, "files")
+        cls.done = os.path.join(cls.files, DONE)   # a finished job from an earlier run
+        os.makedirs(cls.done)
+        os.makedirs(os.path.join(cls.files, HALF))   # an upload that never finished
+        for name, body in (("job.json", '{"name": "讲话.mp4", "direction": "zh", "created": 5}'), ("source", "the upload"),
+                           ("meta.json", '{"source_duration": 61.5, "finished": 9, "silent": []}'), ("interp.m4a", "sound")):
+            with open(os.path.join(cls.done, name), "w", encoding="utf-8") as f:
+                f.write(body)
+        env = dict(os.environ, DRAGOMAN_MODELS=cls.tmp.name, DRAGOMAN_FILES=cls.files, DRAGOMAN_LANG="en")
         cls.proc = subprocess.Popen([sys.executable, "-m", "dragoman", "app", "--port", str(cls.port), "--idle", "2"],
                                     env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         cls.proc.stdout.readline()   # ">>> http://127.0.0.1:port/": it is listening
@@ -94,6 +107,90 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual(asyncio.run(go("http://evil.example")), 1008)
         self.assertEqual(asyncio.run(go(None)), 1008)
+
+    def test_1_a_finished_job_is_listed_and_what_an_upload_left_is_gone(self):
+        async def go():
+            async with self.ws("/control", self.origin) as ws:
+                return json.loads(await ws.recv())
+
+        snap = asyncio.run(go())
+        self.assertEqual([(j["id"], j["name"], j["state"], j["seconds"]) for j in snap["files"]],
+                         [(DONE, "讲话.mp4", "done", 61.5)])
+        self.assertEqual((snap["busy"], snap["job"], snap["file_ready"]), (None, None, False))
+        self.assertFalse(os.path.exists(os.path.join(self.files, HALF)))
+
+    def test_1_a_result_is_served_to_this_page_only_and_the_upload_never(self):
+        status, headers, body = get(self.port, f"/files/{DONE}/interp.m4a", headers=[("Sec-Fetch-Site", "same-origin")])
+        self.assertEqual((status, body, headers["Content-Type"]), (200, b"sound", "audio/mp4"))
+        self.assertEqual(headers["Cross-Origin-Resource-Policy"], "same-origin")
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(get(self.port, f"/files/{DONE}/interp.m4a", headers=[("Sec-Fetch-Site", "cross-site")])[0], 404)
+        self.assertEqual(get(self.port, f"/files/{DONE}/source")[0], 404)
+        self.assertEqual(get(self.port, f"/files/{DONE}/job.json")[0], 404)
+        self.assertEqual(get(self.port, f"/files/{DONE}/../{DONE}/meta.json")[0], 404)
+        self.assertEqual(get(self.port, f"/files/{DONE}/meta.json", host="evil.example")[0], 403)
+
+    def test_1_an_upload_is_refused_until_it_is_ready_and_from_another_page_always(self):
+        import websockets
+
+        async def go(origin):
+            try:
+                async with self.ws("/file", origin) as ws:
+                    first = await ws.recv()
+                    await ws.recv()
+            except websockets.ConnectionClosed as e:
+                return e.rcvd.code, locals().get("first")
+            return "open", None
+
+        code, first = asyncio.run(go(self.origin))
+        self.assertEqual((code, json.loads(first)["kind"]), (1013, "error"))
+        self.assertEqual(asyncio.run(go("http://evil.example"))[0], 1008)
+        self.assertEqual(os.listdir(self.files), [DONE])
+
+    def test_1_a_broadcast_is_refused_until_it_is_ready_and_from_another_page_always(self):
+        import websockets
+
+        async def go(origin):
+            try:
+                async with self.ws("/room?direction=en", origin) as ws:
+                    first = await ws.recv()
+                    await ws.recv()
+            except websockets.ConnectionClosed as e:
+                return e.rcvd.code, locals().get("first")
+            return "open", None
+
+        code, first = asyncio.run(go(self.origin))
+        self.assertEqual((code, json.loads(first)["kind"]), (1013, "error"))
+        self.assertEqual(asyncio.run(go("http://evil.example"))[0], 1008)
+
+    def test_1_a_message_larger_than_two_chunks_ends_the_socket(self):
+        import websockets
+
+        async def go():
+            try:
+                async with self.ws("/control", self.origin) as ws:
+                    await ws.recv()
+                    await ws.send(b"x" * (3 << 20))
+                    await ws.recv()
+            except websockets.ConnectionClosed as e:
+                return e.rcvd.code if e.rcvd else "dropped"
+            return "open"
+
+        self.assertEqual(asyncio.run(go()), 1009)
+
+    def test_2_deleting_takes_an_id(self):
+        async def go():
+            async with self.ws("/control", self.origin) as ws:
+                await ws.recv()
+                await ws.send(json.dumps({"do": "file-delete", "id": "../" + DONE}))
+                await ws.send(json.dumps({"do": "file-delete", "id": DONE}))
+                while True:
+                    snap = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                    if snap.get("kind") == "state" and not snap["files"]:
+                        return True
+
+        self.assertTrue(asyncio.run(go()))
+        self.assertFalse(os.path.exists(self.done))
 
     def test_1_its_own_page_is_told_that_the_models_are_missing(self):
         async def go():

@@ -27,7 +27,7 @@ dragoman — 本地同声传译（Apple Silicon，全部模型本地运行）。
   serve   把实时同传开成本地 WebSocket 服务
   broadcast  会议广播：一路音源做同传，局域网里的人打开网页收听、看字幕
   setup   下载模型和 llama.cpp（约 27 GB，可断点续传）
-  check   环境自检：模型、llama.cpp、ffmpeg、翻译 server
+  check   环境自检：模型、llama.cpp、Python 包、翻译 server
   stop    关掉后台的翻译 server（它在 dragoman 退出后默认留着，下次启动才快）
 
 每个子命令 `dragoman <子命令> --help` 有完整参数和示例；使用手册见 docs/MANUAL.md。
@@ -42,7 +42,7 @@ Commands:
   serve   live interpretation as a local WebSocket service
   broadcast  one interpretation for a room: people on the local network open a page to listen and read
   setup   download the models and llama.cpp (about 27 GB, resumable)
-  check   check the environment: models, llama.cpp, ffmpeg, the translation server
+  check   check the environment: models, llama.cpp, Python packages, the translation server
   stop    stop the translation server (it is left running after dragoman exits, so the next start is fast)
 
 `dragoman <command> --help` has every option and examples; the manual is docs/MANUAL.md (Chinese).
@@ -176,8 +176,8 @@ Examples:
   DRAGOMAN_MODELS=/Volumes/x/models dragoman setup     换一个模型目录（之后运行也要带这个变量）
   HF_ENDPOINT=https://hf-mirror.com dragoman setup     用 Hugging Face 镜像
 
-已经下完的文件会跳过，中断后重跑从断点继续。Python 包和 ffmpeg 不归它管：
-在仓库根目录 pip install -e .、brew install ffmpeg。
+已经下完的文件会跳过，中断后重跑从断点继续。Python 包不归它管：
+在仓库根目录 pip install -e .。
 """, """\
 Examples:
   dragoman setup --list   only list what would be downloaded and how big it is
@@ -186,8 +186,8 @@ Examples:
   DRAGOMAN_MODELS=/Volumes/x/models dragoman setup     another models folder (set the variable when running, too)
   HF_ENDPOINT=https://hf-mirror.com dragoman setup     a Hugging Face mirror
 
-Files that are complete are skipped; an interrupted run resumes. Python packages and ffmpeg are
-not its business: `pip install -e .` in the repository root, `brew install ffmpeg`.
+Files that are complete are skipped; an interrupted run resumes. Python packages are not its
+business: `pip install -e .` in the repository root.
 """),
     )
 
@@ -247,7 +247,7 @@ def build_parser():
                        description=t("离线同传：音频文件进，时间轴对齐的译文语音和字幕出。",
                                      "Interpret a recording: interpreted speech aligned to its timeline, and subtitles."),
                        epilog=ep["file"], formatter_class=raw)
-    s.add_argument("audio", help=t("输入音频，任意 ffmpeg 能读的格式", "the recording, in any format ffmpeg reads"))
+    s.add_argument("audio", help=t("输入的录音或视频，任意 FFmpeg 能读的格式", "the recording or video, in any format FFmpeg reads"))
     common(s)
     s.add_argument("--out", metavar="WAV", help=t("输出 wav（默认：输入名.interp.wav）", "output wav (default: <input>.interp.wav)"))
     s.add_argument("--layout", choices=layouts, default="stereo",
@@ -363,13 +363,12 @@ def check_items(exists=os.path.exists, which=shutil.which, has=importlib.util.fi
          "python bench/make_voices.py"),
         (t("说话人模型 CAM++", "speaker model CAM++"), exists(os.path.join(MODELS, "spk", "campplus_zh_en.onnx")),
          t("sherpa-onnx releases（speaker-recongition-models）→ ", "sherpa-onnx releases (speaker-recongition-models) → ") + os.path.join(MODELS, "spk", "campplus_zh_en.onnx")),
-        ("ffmpeg", bool(which("ffmpeg")), "brew install ffmpeg"),
-        ("ffprobe", bool(which("ffprobe")), "brew install ffmpeg"),
     ]
     pip = t("在仓库根目录 pip install -e .", "pip install -e . in the repository root")
     # find_spec, not import: the parent process must not load mlx (see tts_worker)
     for mod in ("numpy", "scipy", "sherpa_onnx", "sounddevice", "soundfile", "mlx_audio"):
         items.append((t(f"Python 包 {mod}", f"Python package {mod}"), has(mod) is not None, pip))
+    items.append((t("Python 包 av（dragoman file 用）", "Python package av (for dragoman file)"), has("av") is not None, pip))
     items.append((t("websockets（serve 用）", "websockets (for serve)"), has("websockets") is not None,
                   pip + t("（只有 serve / broadcast 需要）", " (only serve / broadcast need it)")))
     return items
@@ -383,15 +382,17 @@ def needed_by(name):
     """Which use needs a check item: "optional", "file" (only `dragoman file`), else "live"."""
     if any(mark in name for mark in ("可选", "optional")):
         return "optional"
-    return "file" if any(mark in name for mark in ("ffmpeg", "ffprobe", "R2T2")) else "live"
+    return "file" if "dragoman file" in name else "live"
 
 
 def check_report(items, mt_state):
-    """What `check --json` prints: an application gates on live_ready, not on the exit code
-    (ffmpeg is required by `check`, and live interpretation never runs it)."""
+    """What `check --json` prints: an application gates on live_ready and file_ready, not on the
+    exit code (`check` also requires what only `dragoman file` uses)."""
+    live = mt_state != "wrong" and all(ok for n, ok, _ in items if needed_by(n) == "live")
     return {"items": [dict(name=n, ok=ok, hint=h, needs=needed_by(n)) for n, ok, h in items],
             "mt": mt_state,
-            "live_ready": mt_state != "wrong" and all(ok for n, ok, _ in items if needed_by(n) == "live")}
+            "live_ready": live,
+            "file_ready": live and all(ok for n, ok, _ in items if needed_by(n) == "file")}
 
 
 def cmd_setup(args):

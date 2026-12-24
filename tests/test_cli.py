@@ -42,11 +42,11 @@ class ParserTest(unittest.TestCase):
 
 class CheckTest(unittest.TestCase):
     def test_check_reports_each_required_path_with_a_verdict(self):
-        items = check_items(exists=lambda p: "r2t2" not in p, which=lambda n: n != "ffprobe")
+        items = check_items(exists=lambda p: "r2t2" not in p, has=lambda m: None if m == "av" else object())
         names = {name for name, ok, _ in items}
         self.assertIn("翻译模型 Hy-MT2-30B-A3B", names)
         self.assertFalse(dict((n, ok) for n, ok, _ in items)["离线 ASR R2T2（dragoman file 用）"])
-        self.assertFalse(dict((n, ok) for n, ok, _ in items)["ffprobe"])
+        self.assertFalse(dict((n, ok) for n, ok, _ in items)["Python 包 av（dragoman file 用）"])
 
     def test_check_reports_a_missing_python_package(self):
         items = dict((n, ok) for n, ok, _ in check_items(has=lambda m: None if m == "sherpa_onnx" else object()))
@@ -65,8 +65,8 @@ class CheckReportTest(unittest.TestCase):
 
     def test_what_only_file_mode_uses_is_marked_file(self):
         marks = {n: needed_by(n) for n, _, _ in self.all}
-        self.assertEqual(marks["ffmpeg"], "file")
-        self.assertEqual(marks["ffprobe"], "file")
+        self.assertEqual(marks["Python 包 av（dragoman file 用）"], "file")
+        self.assertNotIn("ffmpeg", marks)
         self.assertEqual([m for n, m in marks.items() if "R2T2" in n], ["file"])
 
     def test_optional_items_are_marked_optional_and_websockets_is_needed_live(self):
@@ -74,12 +74,18 @@ class CheckReportTest(unittest.TestCase):
         self.assertEqual(sorted(m for n, m in marks.items() if "可选" in n or "optional" in n), ["optional", "optional"])
         self.assertEqual([m for n, m in marks.items() if "websockets" in n], ["live"])
 
-    def test_live_is_ready_without_ffmpeg(self):
-        items = check_items(exists=lambda p: True, which=lambda n: None, has=lambda m: object())
+    def test_live_is_ready_without_what_only_files_need(self):
+        items = check_items(exists=lambda p: "r2t2" not in p, has=lambda m: None if m == "av" else object())
         report = check_report(items, "start")
         self.assertTrue(report["live_ready"])
+        self.assertFalse(report["file_ready"])
         self.assertEqual(report["mt"], "start")
         self.assertEqual(set(report["items"][0]), {"name", "ok", "hint", "needs"})
+
+    def test_files_are_ready_when_live_is_and_their_own_two_items_are(self):
+        self.assertTrue(check_report(self.all, "start")["file_ready"])
+        no_vad = check_items(exists=lambda p: "vad" not in p, has=lambda m: object())
+        self.assertFalse(check_report(no_vad, "start")["file_ready"])
 
     def test_live_is_not_ready_without_a_model_or_with_a_foreign_server_on_the_port(self):
         from dragoman.config import MT_MODEL

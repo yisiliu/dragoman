@@ -76,14 +76,15 @@ li.close()                     # 把已听到的说完再返回
 dragoman file talk.m4a --direction zh --out talk.interp.wav [--layout stereo|dual|mono] \
     [--clone-audio me.wav --clone-text "…"] [--max-speed 1.3] [--no-srt]
 ```
-- 任意 ffmpeg 能读的格式。输出 wav + 两份 SRT（原文、译文，同一套时间轴）。
-- 时间轴：每句译文从原句起点开始；放不下时用 ffmpeg atempo 提速（上限 `--max-speed`），仍放不下才顺延后句，永不重叠。原句按 ASR partial 出现时刻定时，超过 8s 的句子按逗号切、不足 3s 的碎片并回邻句。
-- 用 `profile("offline", direction)`：ASR 是 R2T2（GPU，更准），翻译整句带前一句上下文。75s 文件约 1 分钟。
+- 任意 FFmpeg 能读的格式，录音或视频（解码、提速、写 m4a 都在 `src/dragoman/media.py`，用 PyAV，不需要 ffmpeg 可执行文件）。输出 wav + 两份 SRT（原文、译文，同一套时间轴）。
+- 时间轴：每句译文从原句起点开始；放不下时用 atempo 提速（上限 `--max-speed`），仍放不下才顺延后句，永不重叠。原句按 ASR partial 出现时刻定时，超过 8s 的句子按逗号切、不足 3s 的碎片并回邻句。
+- 用 `profile("offline", direction)`：ASR 是 R2T2（GPU，更准），翻译整句带前一句上下文。75s 文件约 1 分钟。流水线拆成了不用模型就能测的几步（`transcribe` / `translate_all` / `synthesize_all` / `place`，`tests/test_offline_stages.py`）。
+- `python -m dragoman.filejob <任务文件夹>`（`src/dragoman/filejob.py`）是网页界面用的任务模式，不是给人用的命令：文件夹里要有 `source` 和 `job.json`（`{"name", "direction"}`），stdout 只出 JSON 进度行，结果先写 `.part` 再改名、`meta.json` 最后写，stdin 关闭就退出，不自己起翻译 server。
 
 ## 2c. 网页界面和安装脚本
 
-- `dragoman app`（`src/dragoman/webapp.py`）：`127.0.0.1:8780` 上的一个长驻服务，发页面（`web/app.html` + `web/js/`）、`WS /control`（状态和下载进度；命令 install / quit）、`WS /live`（和 `serve` 同一个协议，一次一个会话）、`GET /id`。它用自己的翻译 server（8790，`cli.app_env`），模型下载是子进程 `dragoman setup --json`。页面不碰 DOM 的判断在 `web/js/app-logic.js`，单测 `node --test extension/test/*.test.js`；`web/js/` 里另外三个文件是 `extension/` 的副本，`tests/test_web_js.py` 守着两份一致。
-- 看页面的各种样子不用起服务后面的模型：`http://127.0.0.1:8780/?demo=setup|installing|failed|main|gone`（`main` 再加 `&live=1` 是同传中）。
+- `dragoman app`（`src/dragoman/webapp.py`）：`127.0.0.1:8780` 上的一个长驻服务，发页面（`web/app.html` + `web/js/`）、`WS /control`（状态和下载进度；命令 install / quit）、`WS /live`（和 `serve` 同一个协议，一次一个会话）、`WS /file`（上传一个要翻译的文件）、`GET /files/<编号>/…`（取结果）、`GET /id`。文件任务的台账在 `src/dragoman/jobs.py`（文件夹、状态、校验，不碰 asyncio），任务文件夹在 `DRAGOMAN_FILES`（默认 `~/Library/Application Support/Dragoman/files`，**测试必须设它**）。实时会话和文件任务共用一个占用标记（`box["busy"]`）。它用自己的翻译 server（8790，`cli.app_env`），模型下载是子进程 `dragoman setup --json`。页面不碰 DOM 的判断在 `web/js/app-logic.js`，单测 `node --test extension/test/*.test.js`；`web/js/` 里另外三个文件是 `extension/` 的副本，`tests/test_web_js.py` 守着两份一致。
+- 看页面的各种样子不用起服务后面的模型：`http://127.0.0.1:8780/?demo=setup|installing|failed|main|gone`（`main` 再加 `&live=1` 是同传中）；"电脑里的声音"和实时是同一个视图、同一条 `/live`，只是页面的音源换成 `getDisplayMedia`（`app.html` 的 `start()`，听法在 `app-logic.js` 的 `hearing`）；广播是 `WS /room`（页面送麦克风）加 `src/dragoman/room.py`（只在广播期间存在、只给听众用的监听口；`DRAGOMAN_ROOM_HOST` 可把它绑到别的地址，测试用 127.0.0.1），样子看 `?demo=cast`；文件页是 `?demo=file-empty|file-upload|file-run|file-failed|file-done`。
 - `install.sh`（仓库根目录）：测试时用 `DRAGOMAN_HOME`、`DRAGOMAN_APPS`、`DRAGOMAN_ENGINE=file://…/engine.json`、`DRAGOMAN_UV=<本机的 uv>`、`DRAGOMAN_NO_OPEN=1` 把它关在一个临时目录里，例：
   `env -i HOME=<空目录> PATH=/usr/bin:/bin DRAGOMAN_HOME=… DRAGOMAN_APPS=… DRAGOMAN_ENGINE=file://… DRAGOMAN_UV=$(which uv) DRAGOMAN_NO_OPEN=1 sh install.sh`
 - 发布引擎 = 往 GitHub Release 的固定标签 `engine` 放三个文件：`uv build --wheel --out-dir <目录>`、`uv pip compile pyproject.toml --generate-hashes --python-version 3.12 -o <目录>/requirements.lock`（不要加 `--python-platform`：它按 macOS 12 解析，而 mlx 的 wheel 要 14 以上）、`engine.json`（`version`、`wheel`、`wheel_sha256`、`lock`、`lock_sha256`）。`uv build` 会在仓库里留下 `build/`（已忽略）。
@@ -115,6 +116,11 @@ $PY demo_site.py serve     # http://127.0.0.1:8765 （python -m http.server 不�
 | 译文质量评审分 | `$PY judge.py bench-data/runs/<run>.json` | ~4 秒/句，有缓存 |
 | 网页界面整条链路通不通 | `caffeinate -d $PY app_e2e.py`（无头 Chrome + 假麦克风放录音，对同一个服务连开 3 个会话；每次要 ≥3 句、≥10 段译音。**屏幕必须亮着**）| ~4 分钟 |
 | 音量 / 噪声 / 混响让识别掉多少 | `$PY prebench.py en`（`zh` 同理；`--only pink,reverb` 挑条件，`--pre norm` 先拉电平，`--pre gtcrn` 先过降噪模型（放在 `bench-data/pre/gtcrn/gtcrn_simple.onnx`，来自 k2-fsa/sherpa-onnx 的 `speech-enhancement-models` Release）；浏览器自带处理的三档对比 `caffeinate -d $PY browser_pre.py en`，约 4 分钟；结果在 `bench-data/pre/results.json`）| 每个条件 en ~1 分钟、zh ~20 秒 |
+| 网页界面的广播通不通 | `caffeinate -d $PY cast_e2e.py`（起自己的服务，听众口绑在 127.0.0.1；`/room` 按原速送样例，一个听众连 `/listen`，无头 Chrome 里两个真听众页：一个走 WebRTC、一个用 `&ws` 走退路；错口令、页面断开重连、停止后端口关闭）；经真页面：`caffeinate -d $PY app_e2e.py --mode cast` | ~1.5 分钟 |
+| 命令行的广播通不通 | `caffeinate -d $PY broadcast_e2e.py`（起 `dragoman broadcast`，按扩展的方式推样例，无头 Chrome 里两个真听众页：WebRTC 和 `?ws` 退路；最后 SIGTERM，看进程和它的子进程都退了） | ~1.5 分钟 |
+| 广播带得动多少 WebRTC 听众 | `$PY rtc_scale.py`（真的听众口 + 只会哼的同传器，10 / 50 / 100 / 200 个 aiortc 听众在另外五个进程里；报听众口的 CPU、事件循环最晚醒来多久、每个听众每秒收到几个包） | ~2.5 分钟 |
+| 网页界面抓标签页声音通不通 | `caffeinate -d $PY tab_e2e.py`（无头 Chrome 两个标签页，一个放样例、一个是页面；经 CDP 真点"开始"；`--disable-audio-output` 不出声）| ~1.5 分钟 |
+| 网页界面的文件翻译通不通 | `$PY file_e2e.py [--restart]`（起自己的服务，走 `/file` 上传样例 → 等完成 → 取回结果核对句数和时长；`--restart` 在任务中途关掉服务再起，看到"没做完"并重试成功）| ~2 分钟 / ~3 分钟 |
 | 克隆音色稳不稳 | `$PY tts_bench.py --target zh [--ref x.wav --ref-text "…"] [--ref-max-tempo 1.5] [--tempo 1.3]` | ~4 分钟 |
 | 术语表有没有用 | `$PY termbench.py prep --set en_acl`（或 `zh_realsi`；数据放 `bench-data/acl6060/`、`bench-data/realsi/`）→ `simbench.py record/run --stem en_acl [--glossary bench-data/en_acl.terms.tsv]` → `$PY termbench.py score --set en_acl --trace … --run …` | 每组 ~5 分钟 |
 

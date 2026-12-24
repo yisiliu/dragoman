@@ -28,8 +28,8 @@ class OriginTest(unittest.TestCase):
 
 
 class CommandTest(unittest.TestCase):
-    def test_the_three_commands(self):
-        for name in ("install", "retry", "quit"):
+    def test_the_commands(self):
+        for name in ("install", "retry", "quit", "cast-stop"):
             self.assertEqual(w.command('{"do": "%s"}' % name), name)
 
     def test_anything_else_is_nothing(self):
@@ -59,9 +59,22 @@ class StateTest(unittest.TestCase):
     def test_with_models_missing_it_waits_to_be_told(self):
         self.s.begin(dict(live_ready=False), missing_bytes=27, free_bytes=100)
         self.assertEqual(self.seen[-1], dict(kind="state", phase="need-setup", missing_bytes=27, free_bytes=100,
-                                             error=None, failed_at=None, last=None, plan=None))
+                                             error=None, failed_at=None, last=None, plan=None,
+                                             busy=None, job=None, files=[], file_ready=False, cast=None))
         self.assertTrue(self.s.install())
         self.assertEqual(self.s.phase, "installing")
+
+    def test_what_check_says_about_files_is_passed_on(self):
+        self.s.begin(dict(live_ready=True, file_ready=True), missing_bytes=0, free_bytes=10)
+        self.assertTrue(self.seen[-1]["file_ready"])
+
+    def test_news_about_files_reaches_the_page_without_a_change_of_phase(self):
+        self.s.begin(dict(live_ready=True), missing_bytes=0, free_bytes=10)
+        self.s.tell(busy="job", job={"id": "x", "stage": "translate"})
+        self.assertEqual((self.seen[-1]["phase"], self.seen[-1]["busy"], self.seen[-1]["job"]["stage"]),
+                         ("starting", "job", "translate"))
+        self.s.tell(busy=None)
+        self.assertEqual(self.seen[-1]["job"]["stage"], "translate")   # what just ended stays to be shown
 
     def test_a_second_install_while_one_runs_changes_nothing(self):
         self.s.begin(dict(live_ready=False), 27, 100)
@@ -130,6 +143,10 @@ class IdleTest(unittest.TestCase):
 
     def test_a_page_that_is_open_keeps_it(self):
         self.assertFalse(w.idle_expired("ready", 1, idle_since=0, now=10_000))
+
+    def test_a_file_being_worked_on_keeps_it_alive_with_no_page_open(self):
+        for busy in ("upload", "job", "live"):
+            self.assertFalse(w.idle_expired("ready", 0, idle_since=0, now=10_000, busy=busy), busy)
 
     def test_a_download_goes_on_with_the_page_closed(self):
         for phase in ("installing", "starting"):

@@ -72,3 +72,92 @@ test("units are joined by what they are, whatever the direction is now", () => {
   assert.equal(joined(["Technology has", "changed it."]), "Technology has changed it.");
   assert.equal(joined(["用", "AI", "证明"]), "用AI证明");
 });
+
+// ---- the file page ----
+import { baseName, clock, cueAt, fileView, jobEta, jobFraction, looksLikeVideo, volumes } from "../../src/dragoman/web/js/app-logic.js";
+
+test("a busy service cannot start a live session", () => {
+  assert.equal(canStart({ phase: "ready", busy: "job" }, "idle"), false);
+  assert.equal(canStart({ phase: "ready", busy: "upload" }, "idle"), false);
+  assert.equal(canStart({ phase: "ready", busy: null }, "idle"), true);
+});
+
+test("the file page shows what the job calls for", () => {
+  const ready = { phase: "ready", file_ready: true, busy: null, job: null };
+  assert.equal(fileView(ready, {}), "empty");
+  assert.equal(fileView({ ...ready, file_ready: false }, {}), "notready");
+  assert.equal(fileView(ready, { uploading: true }), "upload");
+  assert.equal(fileView({ ...ready, busy: "job", job: { state: "running" } }, {}), "run");
+  assert.equal(fileView({ ...ready, job: { state: "failed" } }, {}), "failed");
+  assert.equal(fileView({ ...ready, job: { state: "done", id: "a" } }, { opened: "a" }), "done");
+  assert.equal(fileView(ready, { opened: "b" }), "done");               // an older file, opened from the list
+  assert.equal(fileView({ ...ready, job: { state: "running" } }, { opened: "b" }), "run");   // work under way comes first
+  assert.equal(fileView({ ...ready, job: { state: "failed" } }, { opened: "b" }), "done");   // looking at an old one
+});
+
+test("a job's progress adds up its stages by how long each takes", () => {
+  assert.equal(jobFraction({ stage: "prepare", done: 0, total: 0 }), 0);
+  assert.equal(jobFraction({ stage: "transcribe", done: 30, total: 60 }), 0.3);
+  assert.equal(jobFraction({ stage: "translate", done: 0, total: 10 }), 0.6);
+  assert.ok(Math.abs(jobFraction({ stage: "synthesize", done: 5, total: 10 }) - 0.825) < 1e-9);
+  assert.equal(jobFraction({ stage: "align", done: 1, total: 1 }), 1);
+  assert.equal(jobFraction({ stage: "transcribe", done: 0, total: 0 }), 0);
+});
+
+test("time left is said only once there is something to go by", () => {
+  assert.equal(jobEta({ stage: "transcribe", done: 1, total: 600, elapsed: 3 }), null);
+  assert.equal(jobEta({ stage: "prepare", done: 0, total: 0, elapsed: 60 }), null);
+  assert.equal(jobEta({ stage: "transcribe", done: 300, total: 600, elapsed: 90 }), 210);   // half of 0.6 in 90 s
+  // a retry that kept what was heard starts at the speaking: 30 s for a tenth of it, 270 s to go
+  assert.equal(jobEta({ stage: "synthesize", done: 10, total: 100, elapsed: 30, stage_elapsed: 30 }), 270);
+  assert.equal(jobEta({ stage: "synthesize", done: 50, total: 100, elapsed: 900, stage_elapsed: 100 }), 100);
+});
+
+test("the sentence being said at a moment", () => {
+  const s = [{ start: 1, end: 3 }, { start: 4, end: 6 }, { start: 6.5, end: 9 }];
+  assert.equal(cueAt(s, 0.5), -1);
+  assert.equal(cueAt(s, 1), 0);
+  assert.equal(cueAt(s, 3.5), 0);     // between two: the one just said stays lit
+  assert.equal(cueAt(s, 4.2), 1);
+  assert.equal(cueAt(s, 100), 2);
+  assert.equal(cueAt([], 3), -1);
+});
+
+test("the balance slider: both at full in the middle, one fading to nothing at either end", () => {
+  assert.deepEqual(volumes(0), { source: 1, interp: 0 });
+  assert.deepEqual(volumes(1), { source: 0, interp: 1 });
+  assert.deepEqual(volumes(0.5), { source: 1, interp: 1 });
+  assert.deepEqual(volumes(0.75), { source: 0.5, interp: 1 });
+});
+
+test("clock, names", () => {
+  assert.equal(clock(0), "0:00");
+  assert.equal(clock(75.4), "1:15");
+  assert.equal(clock(3723), "1:02:03");
+  assert.equal(baseName("讲话 talk.final.mp4"), "讲话 talk.final");
+  assert.equal(baseName("notes"), "notes");
+  assert.equal(baseName(".hidden"), ".hidden");
+  assert.equal(looksLikeVideo("a.MP4"), true);
+  assert.equal(looksLikeVideo("a.m4a"), false);
+  assert.equal(looksLikeVideo("a"), false);
+});
+
+// ---- the sound of the computer ----
+import { hearing } from "../../src/dragoman/web/js/app-logic.js";
+
+test("how loud the original plays, and in which ear", () => {
+  assert.deepEqual(hearing("duck", true, true), { gain: 0.15, split: false });
+  assert.deepEqual(hearing("mute", true, true), { gain: 0, split: false });
+  assert.deepEqual(hearing("split", true, true), { gain: 1, split: true });
+  assert.deepEqual(hearing("nonsense", true, true), { gain: 0.15, split: false });
+});
+
+test("until the models are loaded nothing is interpreted, so the original plays as it was", () => {
+  assert.deepEqual(hearing("mute", false, true), { gain: 1, split: false });
+  assert.deepEqual(hearing("split", false, true), { gain: 1, split: false });
+});
+
+test("a source Chrome could not silence still plays by itself: the page adds nothing to it", () => {
+  assert.deepEqual(hearing("duck", true, false), { gain: 0, split: false });
+  assert.deepEqual(hearing("split", false, false), { gain: 0, split: false });
+});

@@ -6,7 +6,7 @@ Most of the documentation is in Chinese (see the table in the README). Issue tem
 
 ## Setting up
 
-You need an Apple Silicon Mac, Python 3.12 and `ffmpeg`.
+You need an Apple Silicon Mac and Python 3.12.
 
 ```bash
 git clone https://github.com/yisiliu/dragoman && cd dragoman

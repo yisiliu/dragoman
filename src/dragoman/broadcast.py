@@ -37,6 +37,7 @@ import io
 import json
 import math
 import os
+import signal
 import socket
 from collections import deque
 from urllib.parse import parse_qs, quote, urlparse
@@ -85,6 +86,8 @@ class Listener:
 
     def put_text(self, payload):
         self.texts.append(payload)
+        if len(self.texts) > 500:   # a connection that stopped reading: the newest are what it needs when it wakes
+            del self.texts[:-500]
         self.wake.set()
 
     def take(self):
@@ -150,6 +153,84 @@ class Hub:
 
     def recent(self):
         return list(self.history)
+
+
+def seats_for(ip, limit=200):
+    """The WebRTC side of a broadcast (rtc.Seats), or None where aiortc is not installed (an install
+    from before it was a dependency): mu-law over the socket for everybody then."""
+    try:
+        from dragoman import rtc
+        return rtc.Seats(ip, limit)
+    except ImportError:
+        return None
+
+
+def more_files(want=4096):
+    """A socket and a UDP port a listener; launchd hands a process 256 descriptors."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        want = want if hard == resource.RLIM_INFINITY else min(want, hard)
+        if soft < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
+async def attend(ws, hub, seats, query, hello, joined=None):
+    """One listener's socket, from hello to its end: text, the mu-law of the channel it chose, and
+    the negotiation of a WebRTC connection that then carries the sound instead (seats: rtc.Seats or
+    None). query: the parsed query string. hello(sid) -> the first message. joined(listener): told
+    once, for whoever keeps a book of sockets."""
+    import secrets
+    channel = query.get("ch", ["interp"])[0]
+    channel = channel if channel in CHANNELS else "interp"
+    sid = query.get("sid", [""])[0]
+    listener = hub.join(channel)
+    seat = seats.claim(sid, ws, listener) if seats else None
+    if seat:
+        channel = seat.channel
+    else:
+        sid = secrets.token_urlsafe(6)
+    if joined:
+        joined(listener)
+
+    async def send():
+        while True:
+            await listener.wake.wait()
+            for item in listener.take():
+                await ws.send(item)
+    sender = asyncio.ensure_future(send())
+    try:
+        await ws.send(hello(sid))
+        async for msg in ws:
+            if not isinstance(msg, str):
+                continue
+            try:
+                said = json.loads(msg)
+                wanted, rtc = said.get("ch"), said.get("rtc")
+            except (ValueError, AttributeError):
+                continue
+            if wanted in CHANNELS:
+                channel = wanted
+            if rtc == "offer":
+                try:
+                    if not seats:
+                        raise ValueError("no WebRTC here")
+                    listener.put_text(json.dumps({"kind": "rtc", "sdp": await seats.offer(sid, said.get("sdp"), channel, ws, listener)}))
+                except Exception as e:   # the page then takes the sound from this socket
+                    listener.put_text(json.dumps({"kind": "rtc", "no": str(e)[:80]}))
+            elif rtc == "bye" and seats:
+                seats.drop(sid, ws)
+            seat = seats.all.get(sid) if seats else None
+            if seat and seat.ws is ws:
+                seat.channel = channel
+            listener.channel = "none" if seat else channel
+    finally:
+        sender.cancel()
+        hub.leave(listener)
+        if seats:
+            seats.left(sid, ws)
 
 
 class Meter:
@@ -264,7 +345,7 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
     from dragoman.config import PRODUCT
     from dragoman.langs import PAIRS, pair
 
-    frame = int(0.1 * SR_OUT)
+    tick = int(0.02 * SR_OUT)   # the pump's beat: one Opus packet; five are one mu-law frame
     pages = {}
     for name in ("listen", "host"):
         with open(os.path.join(WEB, name + ".html"), "rb") as f:
@@ -285,6 +366,16 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
         bringer = [None]        # the one client that brings the audio, when no input device does
         level_in, level_out = Meter(SR_IN), Meter(SR_OUT)
         shown = lan_address() if host in ("0.0.0.0", "") else host
+        seats = seats_for(shown)   # WebRTC for the listeners (None without aiortc): what a locked iPhone goes on playing
+        more_files()
+
+        # SIGTERM ends main() in order, then exits with 143. Not cli.py's handler, which raises wherever Python
+        # happens to be: inside a __del__ that is swallowed, and the signal is lost (seen with `dragoman app`, 3 of
+        # about 15 runs, 2026-12-24). And not SystemExit from a loop callback: asyncio.run then cancels every task
+        # at once, a peer connection's close() among them, and the next close() of it waits for ever
+        # (bench/broadcast_e2e.py, 3 of 3 runs with a WebRTC listener connected).
+        told = loop.create_future()
+        loop.add_signal_handler(signal.SIGTERM, lambda: told.done() or told.set_result(None))
 
         def address():
             return f"http://{shown}:{port}/{'?key=' + quote(st.key) if st.key else ''}"
@@ -304,6 +395,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
             if rec:
                 rec.source(pcm)
             level_in.add(pcm)
+            if seats:
+                seats.source(pcm)
             li.feed(pcm)
             hub.pcm("source", pcm)
 
@@ -395,6 +488,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
             st.key = new
             for listener, ws in list(sockets.items()):   # whoever listens holds the old address
                 asyncio.create_task(ws.close(1008, "the key has changed"))
+            if seats:
+                seats.clear()
 
         def obey(what, value):
             st.fault = None
@@ -417,18 +512,26 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
             announce()
 
         async def pump():
-            at = loop.time()
+            at, n, frame = loop.time(), 0, []
             while True:
                 li = st.li
-                pcm = li.read(frame)[:, 0] if li is not None else np.zeros(frame, np.float32)
-                if rec:
-                    rec.played(pcm[:, None])
-                level_out.add(pcm)
-                hub.pcm("interp", pcm)
-                if bringer[0] is not None:
-                    hub.audio("pcm16", (np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
-                at += 0.1
-                if at < loop.time() - 0.3:   # we stalled: carry on from now instead of sending a burst
+                piece = li.read(tick)[:, 0] if li is not None else np.zeros(tick, np.float32)
+                if seats:
+                    seats.beat(n, piece)
+                frame.append(piece)
+                if len(frame) == 5:
+                    pcm, frame = np.concatenate(frame), []
+                    if rec:
+                        rec.played(pcm[:, None])
+                    level_out.add(pcm)
+                    hub.pcm("interp", pcm)
+                    if bringer[0] is not None:
+                        hub.audio("pcm16", (np.clip(pcm, -1, 1) * 32767).astype("<i2").tobytes())
+                at += 0.02
+                n += 1
+                late = loop.time() - at
+                if late > 0.3:   # we stalled: carry on from now instead of sending a burst; the timestamps say what was skipped
+                    n += int(late / 0.02)
                     at = loop.time()
                 await asyncio.sleep(max(0.0, at - loop.time()))
 
@@ -438,28 +541,21 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                 for item in listener.take():
                     await ws.send(item)
 
-        def hello():
-            return json.dumps(dict(heading(), kind="hello", recent=hub.recent(), rates={"interp": SR_OUT, "source": SR_IN}),
-                              ensure_ascii=False)
+        def hello(sid=None):
+            return json.dumps(dict(heading(), kind="hello", recent=hub.recent(), rates={"interp": SR_OUT, "source": SR_IN},
+                                   rtc=bool(seats), sid=sid), ensure_ascii=False)
 
-        async def listen(ws, channel):
-            listener = hub.join(channel)
-            sockets[listener] = ws
-            sender = asyncio.create_task(send(ws, listener))
+        async def listen(ws, query):
+            mine = []
+
+            def joined(listener):
+                mine.append(listener)
+                sockets[listener] = ws
             try:
-                await ws.send(hello())
-                async for msg in ws:
-                    if isinstance(msg, str):
-                        try:
-                            wanted = json.loads(msg).get("ch")
-                        except (ValueError, AttributeError):
-                            continue
-                        if wanted in CHANNELS:
-                            listener.channel = wanted
+                await attend(ws, hub, seats, query, hello, joined)
             finally:
-                sender.cancel()
-                sockets.pop(listener, None)
-                hub.leave(listener)
+                for listener in mine:
+                    sockets.pop(listener, None)
 
         async def watch(ws):
             listener = hub.join("host")
@@ -471,7 +567,7 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                     source = ({"kind": "device", "name": st.device_name} if st.mic is not None else
                               {"kind": "client" if bringer[0] is not None else "waiting"})
                     await ws.send(json.dumps({
-                        "kind": "stats", "listeners": hub.census(), "source": source, "in": level_in.take(),
+                        "kind": "stats", "listeners": hub.census(), "rtc": seats.connected() if seats else 0, "source": source, "in": level_in.take(),
                         "out": level_out.take(), "queued": round(li.backlog(), 1) if li else 0.0,
                         "dropped": sum(l.dropped for l in hub.listeners), "loading": st.loading, "fault": st.fault,
                         "error": li and li.error and str(li.error),
@@ -524,7 +620,7 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                     if not key_ok(url.query, st.key):
                         await ws.close(1008, "wrong or missing key")
                         return
-                    await listen(ws, parse_qs(url.query).get("ch", ["interp"])[0])
+                    await listen(ws, parse_qs(url.query))
                 elif url.path == "/host":
                     if not is_loopback(ws.remote_address[0]) or not host_origin_ok(ws.request.headers.get("Origin")):
                         await ws.close(1008, "the host's page is for the machine running dragoman")
@@ -593,14 +689,17 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                 else:
                     print(t(">>> 还没有语言方向：在主持人页面选一个，模型随后加载",
                             ">>> no direction yet: pick one on the host's page and the models load"), flush=True)
-                await asyncio.Future()
+                await told
             finally:
                 for task in tasks:
                     task.cancel()
+                if seats:
+                    await seats.close()
                 if st.mic is not None:
                     st.mic.stop()
                 if rec:
                     kept = rec.close()
                     print(t(f">>> 录音和文字在 {kept}", f">>> the recording and the text are in {kept}"), flush=True)
+        raise SystemExit(143)
 
     asyncio.run(main())

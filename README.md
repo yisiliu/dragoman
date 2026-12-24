@@ -60,7 +60,6 @@ All numbers below were measured on one M3 Max (128 GB), plugged in. `docs/TECH-S
   - Memory while interpreting is about 24 GB: translation server 18 GB (Hy-MT2 30B-A3B, Q4_K_M, all layers on the GPU), speech synthesis 3.6 GB (Qwen3-TTS 1.7B, 8-bit), recognition 2.2 GB (Nemotron 0.6B, fp32; the Chinese recognizer is 0.6 GB on disk). One run, `bench.py` English → Chinese, 2026-12-13; the 18 GB is an earlier measurement. A 24 GB Mac cannot hold it; 32 GB leaves about 8 GB for everything else.
   - Speed is the open question below a Max chip. The translation model is called on every recognizer update (about twice a second) and takes 0.1–0.23 s a call on the M3 Max; recognition runs on the CPU and is not the limit. A chip with a smaller GPU will fall further behind the speaker, by an amount nobody has measured. If you run it on one, `bench.py` prints the delay and whether the backlog grows.
 - Python 3.12. `pip install -e .` installs the pinned dependencies (`pyproject.toml`) and the `dragoman` command.
-- `ffmpeg`.
 - llama.cpp build b11064 (older builds fail with `unknown model architecture: 'hy_v3'`). `dragoman setup` downloads it.
 - Node.js, only for the extension's tests.
 - Models, 27 GB in all. `dragoman setup` downloads them:
@@ -74,6 +73,16 @@ All numbers below were measured on one M3 Max (128 GB), plugged in. `docs/TECH-S
 The documentation other than this page, `CONTRIBUTING.md` and `ROADMAP.md` is in Chinese.
 
 ## Quick start
+
+**Without a terminal afterwards** (new; tested on one M3 Max so far). Paste this one line into Terminal once:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yisiliu/dragoman/main/install.sh | sh
+```
+
+It installs Dragoman with its own Python (about 600 MB) and puts a Dragoman icon in the Applications folder of your home folder. Double-click the icon: a page opens in Chrome or Edge, downloads the models the first time (27 GB), and interprets live from the microphone. Wear headphones. In mainland China, put `DRAGOMAN_MIRROR=1` before `sh`. Details: [the manual](docs/MANUAL.md).
+
+**From the source**, for the command line, the benchmarks and development:
 
 ```bash
 git clone https://github.com/yisiliu/dragoman && cd dragoman
@@ -92,7 +101,7 @@ dragoman broadcast                               # prints a QR code for listener
 
 The steps above need no interactive input, so an agent (Claude Code, Codex and the like) can run them. A prompt that works:
 
-> Clone https://github.com/yisiliu/dragoman and install it by following "Quick start" in its README. Install `ffmpeg` with Homebrew if it is missing. Run `dragoman setup` in the background (it downloads 27 GB; if it stops, run it again and it resumes), then run `dragoman check` and fix whatever it still marks ✗ until it prints "Ready" (就绪 on a Chinese system).
+> Clone https://github.com/yisiliu/dragoman and install it by following "Quick start" in its README. Run `dragoman setup` in the background (it downloads 27 GB; if it stops, run it again and it resumes), then run `dragoman check` and fix whatever it still marks ✗ until it prints "Ready" (就绪 on a Chinese system).
 
 `dragoman live` needs a person: it uses the microphone, and macOS asks for microphone permission the first time.
 
@@ -132,6 +141,8 @@ The models and tools are not part of this repository; each is used under its own
 | OpenMDW-1.1 | Nemotron-3.5 multilingual (Spanish ASR, optional) |
 | NetEase Youdao Model Use License Agreement, not an OSI licence | Confucius4-R2T2 (offline ASR, `dragoman file` only) |
 | MIT | silero-vad, llama.cpp |
+| BSD-3-Clause; the FFmpeg libraries inside its wheel are a GPL build (x264, x265) | PyAV (reads recordings and video, `dragoman file` and the file page) |
+| BSD-3-Clause (aiortc, aioice, pylibsrtp), Apache-2.0 (cryptography, pyOpenSSL, google-crc32c), MIT (pyee, ifaddr), ISC (dnspython) | aiortc and what it brings: WebRTC for the listeners of a broadcast |
 
 The audio in `bench/fixtures/` and `src/dragoman/assets/` was synthesised with the preset voices of Qwen3-TTS CustomVoice (Apache-2.0); the voice-pool clips were then time-stretched. None of it is a recording of a real person.
 

@@ -64,6 +64,48 @@ h1 em { font-style: italic; color: var(--seal); }
 .columns .empty { color: var(--ink-3); font-style: italic; }
 @media (max-width: 640px) { .columns { grid-template-columns: 1fr; } .columns > div + div { border-left: 0; padding-left: 0; margin-left: 0; border-top: 1px solid var(--rule); padding-top: 1rem; } }
 
+.modes { display: flex; gap: 1.8rem; margin: 0 0 clamp(1.2rem, 3vh, 2rem); }
+.modes button { font-family: var(--sans); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-3); padding-bottom: 0.3rem; border-bottom: 2px solid transparent; transition: color 0.2s ease-out; }
+.modes button[aria-pressed="true"] { color: var(--ink); border-color: var(--seal); }
+.modes button:disabled { opacity: 0.4; cursor: default; }
+.hear { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; align-items: baseline; font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: -0.4rem 0 1.4rem; }
+.hear button { font: inherit; color: var(--ink-3); padding-bottom: 0.15rem; border-bottom: 1px solid transparent; }
+.hear button[aria-pressed="true"] { color: var(--ink); border-color: var(--seal); }
+.hear button:disabled { opacity: 0.4; }
+.mic { display: flex; align-items: baseline; gap: 0.8rem; font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: -0.4rem 0 1.4rem; }
+.mic select { font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.15rem 0.2rem; max-width: 22rem; }
+.cast { display: grid; grid-template-columns: minmax(9rem, 15rem) 1fr; gap: clamp(1.2rem, 4vw, 3rem); align-items: center; margin: 0 0 clamp(1.4rem, 4vh, 2.4rem); }
+.cast .qr svg { width: 100%; height: auto; display: block; }
+.cast .addr { font-family: var(--sans); font-size: 0.95rem; overflow-wrap: anywhere; user-select: all; margin: 0.6rem 0 0.8rem; }
+.cast .lede { margin: 0; }
+.cast .figures { margin: 0 0 0.8rem; }
+@media (max-width: 34rem) { .cast { grid-template-columns: 1fr; } .cast .qr { max-width: 14rem; } }
+.drop { border: 1px dashed var(--rule); padding: clamp(1.5rem, 5vw, 3.5rem); transition: background 0.2s ease-out, border-color 0.2s ease-out; }
+.drop.over { background: var(--paper-2); border-color: var(--seal); }
+.drop h1 { margin-bottom: 1.6rem; }
+.drop .desk { margin-bottom: 0; }
+.shelf { list-style: none; padding: 0; margin: clamp(1.5rem, 4vh, 2.6rem) 0 0; border-top: 1px solid var(--rule); font-family: var(--sans); font-size: 0.85rem; }
+.shelf li { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 1.4rem; align-items: baseline; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+.shelf .name { font-family: var(--serif); font-size: 1.05rem; overflow-wrap: anywhere; }
+.shelf .facts { grid-column: 1; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.shelf .does { grid-row: 1 / span 2; grid-column: 2; align-self: center; }
+.shelf .quiet { margin-left: 1.2rem; }
+.stages { display: flex; flex-wrap: wrap; gap: 0.4rem 1.6rem; list-style: none; padding: 0; margin: 0 0 -1.2rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-3); }
+.stages li[data-on="now"] { color: var(--ink); font-weight: 600; }
+.stages li[data-on="done"] { color: var(--ink-2); }
+.said { color: var(--ink-2); font-style: italic; max-width: 44em; min-height: 1.6em; line-height: 1.6; }
+h1.name { overflow-wrap: anywhere; font-size: clamp(1.5rem, 3.4vw, 2.3rem); max-width: none; }
+.player video { width: 100%; max-height: 52vh; background: var(--ink); display: block; margin-bottom: 0.8rem; }
+.player audio { width: 100%; display: block; }
+.mix { display: flex; align-items: center; gap: 1rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); margin: 1rem 0 1.2rem; max-width: 30rem; }
+.mix input { flex: 1; accent-color: var(--seal); }
+.takeaway { font-family: var(--sans); font-size: 0.85rem; margin: 0 0 1.6rem; display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; align-items: baseline; }
+.takeaway a { color: var(--ink); border-bottom: 1px solid var(--rule); text-decoration: none; padding-bottom: 0.1rem; }
+.takeaway a:hover { color: var(--seal); border-color: var(--seal); }
+.takeaway .quiet { margin-left: 0; }
+.columns p[data-i] { cursor: pointer; transition: color 0.15s ease-out; }
+.columns p.now { color: var(--seal); }
+
 footer { border-top: 1px solid var(--rule); padding-top: 0.9rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); }
 footer summary { cursor: pointer; width: fit-content; }
 footer dl { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1.4rem; margin: 1rem 0; max-width: 46rem; }
@@ -108,6 +150,77 @@ footer .quiet { margin-left: 0; }
     <p style="margin-top:1.8rem"><button class="act" id="retry" data-t="retry"></button><button class="quiet" id="copy" data-t="copy"></button></p>
   </section>
 
+  <nav class="modes" id="modes" hidden>
+    <button data-mode="live" aria-pressed="true" data-t="modeLive"></button>
+    <button data-mode="tab" aria-pressed="false" data-t="modeTab"></button>
+    <button data-mode="cast" aria-pressed="false" data-t="modeCast"></button>
+    <button data-mode="file" aria-pressed="false" data-t="modeFile"></button>
+  </nav>
+
+  <section id="v-file" hidden>
+    <div id="f-notready" hidden>
+      <h1 data-t="fNotReadyTitle"></h1>
+      <p class="lede" data-t="fNotReadyBody"></p>
+    </div>
+
+    <div id="f-empty" hidden>
+      <div class="drop" id="drop">
+        <h1 data-t="fDropTitle"></h1>
+        <div class="desk">
+          <div class="pair" role="group" id="fpair">
+            <button data-dir="en" aria-pressed="true"></button>
+            <button data-dir="zh" aria-pressed="false"></button>
+          </div>
+          <button class="act" id="choose" data-t="fChoose"></button>
+          <input type="file" id="picker" accept="audio/*,video/*,.mkv,.m4a,.flac,.ogg,.opus" hidden>
+        </div>
+      </div>
+      <p class="reason" id="ftrouble" hidden></p>
+      <p class="notice" id="fbusy" hidden data-t="fBusyLive" style="margin-top:1.2rem"></p>
+      <ul class="shelf" id="shelf"></ul>
+    </div>
+
+    <div id="f-upload" hidden>
+      <h1 class="name" id="up-name"></h1>
+      <p class="lede" data-t="fUploadBody"></p>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="up-bar"><i></i></div>
+      <p class="figures" id="up-figures"></p>
+      <p style="margin-top:1.8rem"><button class="quiet" id="up-cancel" data-t="cancel" style="margin-left:0"></button></p>
+    </div>
+
+    <div id="f-run" hidden>
+      <h1 class="name" id="run-name"></h1>
+      <p class="lede" data-t="fRunBody"></p>
+      <ol class="stages" id="stages">
+        <li data-stage="transcribe" data-t="stTranscribe"></li><li data-stage="translate" data-t="stTranslate"></li>
+        <li data-stage="synthesize" data-t="stSynthesize"></li><li data-stage="align" data-t="stAlign"></li>
+      </ol>
+      <div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="run-bar"><i></i></div>
+      <p class="figures" id="run-figures"></p>
+      <p class="said" id="run-said"></p>
+      <p style="margin-top:1.4rem"><button class="quiet" id="run-cancel" style="margin-left:0"></button></p>
+    </div>
+
+    <div id="f-failed" hidden>
+      <h1 data-t="fFailedTitle"></h1>
+      <p class="lede" id="fail-why"></p>
+      <p class="reason" id="fail-detail" hidden></p>
+      <p style="margin-top:1.8rem"><button class="act" id="fail-retry" data-t="retry"></button><button class="quiet" id="fail-other" data-t="fAnother"></button><button class="quiet" id="fail-copy" data-t="copy"></button></p>
+    </div>
+
+    <div id="f-done" hidden>
+      <h1 class="name" id="done-name"></h1>
+      <div class="player" id="player"></div>
+      <p class="notice" id="done-note" hidden></p>
+      <label class="mix"><span data-t="mixSource"></span><input type="range" id="mix" min="0" max="1" step="0.05" value="0.8"><span data-t="mixInterp"></span></label>
+      <p class="takeaway"><a id="dl-audio" data-t="dlAudio"></a><a id="dl-src"></a><a id="dl-tgt"></a><button class="quiet" id="done-other" data-t="fAnother"></button></p>
+      <div class="columns">
+        <div><span class="label" data-t="heard"></span><div class="text" id="f-src"></div></div>
+        <div><span class="label" data-t="spoken"></span><div class="text" id="f-tgt"></div></div>
+      </div>
+    </div>
+  </section>
+
   <section id="v-main" hidden>
     <div class="desk">
       <div class="pair" role="group" id="pair">
@@ -120,6 +233,23 @@ footer .quiet { margin-left: 0; }
       <p data-t="headphones"></p>
       <button class="act" id="yes" data-t="headphonesYes"></button><button class="quiet" id="no" data-t="cancel"></button>
     </div>
+    <div class="hear" id="hear" role="group" hidden>
+      <span data-t="hearLabel"></span>
+      <button data-hear="duck" data-t="hearDuck"></button><button data-hear="mute" data-t="hearMute"></button><button data-hear="split" data-t="hearSplit"></button>
+    </div>
+    <p class="notice" id="tabhint" hidden style="margin-bottom:1.2rem"></p>
+    <label class="mic" id="microw" hidden><span data-t="micLabel"></span><select id="mics"></select></label>
+    <div class="cast" id="castbox" hidden>
+      <div class="qr" id="qr"></div>
+      <div>
+        <p class="lede" data-t="castScan"></p>
+        <p class="addr" id="addr"></p>
+        <p class="figures" id="castcount"></p>
+        <p class="notice" data-t="castHelp"></p>
+      </div>
+    </div>
+    <p class="notice" id="castnote" hidden style="margin-bottom:1.2rem"></p>
+    <p id="castendrow" hidden style="margin:0 0 1.2rem"><button class="quiet" id="castend" data-t="castStop" style="margin-left:0"></button></p>
     <p class="reason" id="trouble" hidden></p>
     <div class="columns">
       <div><span class="label" data-t="heard"></span><div class="text" id="heard"></div></div>
@@ -141,7 +271,8 @@ footer .quiet { margin-left: 0; }
 </footer>
 
 <script type="module">
-import { apply, canStart, canSwitch, duration, eta, human, joined, merge, progress, view } from "./js/app-logic.js";
+import { apply, baseName, canStart, canSwitch, clock, cueAt, duration, eta, fileView, hearing, human, jobEta, jobFraction, joined,
+         looksLikeVideo, merge, progress, view, volumes } from "./js/app-logic.js";
 
 const zh = (navigator.language || "en").toLowerCase().startsWith("zh");
 document.documentElement.lang = zh ? "zh" : "en";
@@ -171,8 +302,8 @@ const T = {
   sOff: ["未连接", "Not connected"], sSetup: ["需要下载模型", "Models needed"], sInstalling: ["下载中", "Downloading"],
   sStarting: ["正在准备", "Getting ready"], sReady: ["就绪", "Ready"], sLive: ["同传中", "Interpreting"], sFailed: ["出错了", "Failed"],
   settings: ["设置", "Settings"], modelsLabel: ["模型文件夹", "Models folder"], memoryLabel: ["内存", "Memory"],
-  memory: ["Dragoman 开着就占约 18 GB 内存，同传时约 24 GB。没有页面连着 10 分钟后它会自己退出。",
-           "Dragoman holds about 18 GB of memory while it is open, about 24 GB while interpreting. It quits after ten minutes with no page connected."],
+  memory: ["Dragoman 开着就占约 18 GB 内存，同传或翻译文件时约 24 GB。没有页面连着、也没有文件在翻译，10 分钟后它会自己退出。",
+           "Dragoman holds about 18 GB of memory while it is open, about 24 GB while interpreting live or a file. With no page connected and no file under way it quits after ten minutes."],
   browserLabel: ["麦克风", "Microphone"],
   browserNote: ["用的是系统默认的输入设备；要换，在“系统设置 → 声音”里换。", "The system's default input is used; change it in System Settings → Sound."],
   quit: ["退出 Dragoman", "Quit Dragoman"],
@@ -180,6 +311,62 @@ const T = {
               "The browser did not get the microphone. Click the icon left of the address, allow the microphone, then press Start."],
   lost: ["连接断了。", "The connection was lost."],
   en: ["英 → 中", "English → 中文"], zhDir: ["中 → 英", "中文 → English"],
+  modeTab: ["电脑里的声音", "Computer sound"], modeCast: ["广播", "Broadcast"], sCast: ["广播中", "Broadcasting"],
+  castStart: ["开始广播", "Start the broadcast"], castStop: ["停止广播", "Stop the broadcast"], castAgain: ["重新接上麦克风", "Connect the microphone again"],
+  micLabel: ["麦克风", "Microphone"], micDefault: ["系统默认", "System default"],
+  castScan: ["听的人连上<em>同一个 Wi-Fi</em>，扫这个码。", "Listeners join <em>the same Wi-Fi</em> and scan this."],
+  castHelp: ["手机打不开？确认连的是同一个 Wi-Fi，并关掉这台电脑的 VPN。电脑第一次问“是否允许接受传入连接”时要点允许。这个页面要一直开着。",
+             "A phone cannot open it? Check it is on the same Wi-Fi, and turn off this computer's VPN. Allow incoming connections the first time the computer asks. Keep this page open."],
+  castLost: ["广播还开着，但没有声音送进去：带麦克风的那个页面关了。30 秒内接上就能继续。", "The broadcast is still open but nothing brings it sound: the page with the microphone was closed. Connect again within 30 seconds to go on."],
+  castEnding: ["广播正在结束…", "The broadcast is ending…"],
+  castMicLost: ["麦克风断开了。30 秒内重新接上，广播可以继续。", "The microphone went away. Connect again within 30 seconds and the broadcast goes on."],
+  castElsewhere: ["另一个标签页正在广播。", "Another tab is running the broadcast."],
+  busyRoom: ["正在广播。停止广播后才能开始。", "A broadcast is running. Stop it first."],
+  hearLabel: ["原声", "The original"], hearDuck: ["压低", "Quieter"], hearMute: ["不要", "Off"], hearSplit: ["放左耳，译音放右耳", "Left ear, interpretation right"],
+  tabHint: ["点“开始”后，在 Chrome 弹出的窗口里选正在开会或放视频的标签页，并让“同时共享标签页音频”开着。",
+            "After Start, pick the tab with the meeting or the video in Chrome's window, and leave “Also share tab audio” on."],
+  tabUnmuted: ["这次共享的不是标签页，原声压不掉：它照常播放，译音叠在上面。", "This is not a tab, so the original cannot be turned down: it plays as it was, with the interpretation over it."],
+  tabSilent: ["这次共享里没有声音。再点“开始”，选一个标签页，并让“同时共享标签页音频”开着。",
+              "That share has no sound in it. Press Start again, pick a tab, and leave “Also share tab audio” on."],
+  tabEnded: ["共享结束了（标签页关了，或点了“停止共享”）。", "The share ended (the tab was closed, or sharing was stopped)."],
+  tabNo: ["这个浏览器抓不了标签页的声音。请用 Chrome 或 Edge。", "This browser cannot capture a tab's sound. Use Chrome or Edge."],
+  modeLive: ["实时", "Live"], modeFile: ["文件", "A file"], sFile: ["正在翻译文件", "Interpreting a file"],
+  busyLive: ["另一路同传还没结束（另一个标签页？）。", "Another live session has not ended yet (another tab?)."],
+  openFailed: ["打不开这个文件的结果。", "That file's result could not be opened."],
+  upRead: ["读不了这个文件了（被移走了？）。", "The file can no longer be read (was it moved?)."],
+  busyFile: ["正在翻译一个文件，做完才能开始实时同传。", "A file is being interpreted. Live interpretation can start when it is done."],
+  fNotReadyTitle: ["翻译文件还<em>缺一样东西</em>", "Files need <em>one more thing</em>"],
+  fNotReadyBody: ["这台电脑上没有翻译文件用的模型或组件。重新运行一次安装命令，再打开 Dragoman。",
+                  "The model or component that files need is not on this computer. Run the install line again, then open Dragoman."],
+  fDropTitle: ["把<em>录音或视频</em>拖到这里", "Drop a <em>recording or a video</em> here"],
+  fChoose: ["选一个文件", "Choose a file"],
+  fBusyLive: ["实时同传正在进行。停下来之后才能翻译文件。", "Live interpretation is running. Stop it to interpret a file."],
+  fUploadBody: ["正在把文件交给 Dragoman。这时关掉页面等于取消。", "Handing the file to Dragoman. Closing the page now cancels it."],
+  fRunBody: ["可以关掉这个页面，它会继续做，电脑也不会睡。花的时间大约和录音一样长。",
+             "You can close this page: the work goes on and the computer stays awake. It takes about as long as the recording runs."],
+  stTranscribe: ["听写", "Listening"], stTranslate: ["翻译", "Translating"], stSynthesize: ["配音", "Speaking"], stAlign: ["对齐", "Aligning"],
+  stPrepare: ["正在准备…", "Getting ready…"],
+  fCancel: ["取消", "Cancel"], fCancelSure: ["确定取消？已经做的会丢掉", "Cancel for sure? The work so far is lost"],
+  fFailedTitle: ["这个文件<em>没做成</em>", "That file <em>did not work</em>"],
+  fAnother: ["换一个文件", "Another file"],
+  mixSource: ["原声", "Original"], mixInterp: ["译音", "Interpretation"],
+  dlAudio: ["下载译音", "Download the interpretation"], dlSrt: ["字幕", "Subtitles"],
+  open: ["打开", "Open"], del: ["删除", "Delete"], delSure: ["确定删除？", "Delete for sure?"],
+  unfinished: ["没做完", "Not finished"],
+  pictureHint: ["把原来的视频再拖到这个页面上，就能看着画面听。", "Drop the original video on this page again to watch the picture with it."],
+  pictureBad: ["浏览器放不了这个文件的画面，这里只有声音。", "The browser cannot play this file's picture; here is the sound."],
+  upLost: ["文件没交出去，连接断了。", "The file did not get through: the connection was lost."],
+  upEmpty: ["这个文件是空的。", "That file is empty."],
+  quitSure: ["文件还在翻译，确定退出？", "A file is under way. Quit anyway?"],
+  eNoAudio: ["这个文件里没有声音。", "There is no sound in that file."],
+  eUnreadable: ["读不了这个文件。它可能不是录音或视频，或者坏了。", "That file could not be read. It may not be a recording or a video, or it is damaged."],
+  eNoSpeech: ["里面没听到有人说话。方向选对了吗？", "No speech was heard in it. Is the direction right?"],
+  eDisk: ["磁盘空间不够了。腾出一些再试。", "The disk is full. Make some room and try again."],
+  eMt: ["翻译引擎没有响应。再试一次；已经听写好的不用重来。", "The translation engine did not answer. Try again; what was heard is kept."],
+  eTts: ["配音没有成功。", "The speech could not be made."],
+  eModel: ["缺少翻译文件用的模型。", "A model that files need is missing."],
+  eCancelled: ["已取消。", "Cancelled."],
+  eCrashed: ["中途出错了。可以再试一次；已经听写和翻译好的不用重来。", "Something went wrong part-way. Try again; what was heard and translated is kept."],
 };
 const t = (k) => T[k][zh ? 0 : 1];
 for (const el of document.querySelectorAll("[data-t]")) el.innerHTML = t(el.dataset.t);
@@ -192,6 +379,34 @@ const ua = navigator.userAgent;
 $("browser").hidden = /Chrome\//.test(ua) && !/OPR\//.test(ua);
 
 let state = null, connected = false, control = null;
+let hear = localStorage.getItem("hear") || "duck";
+let began = "live";         // the mode the session under way was started in
+let castClosing = false;    // Stop was pressed here and the service has not said the broadcast is over yet
+// which microphone a broadcast takes. The browser names them only once it has been allowed one
+async function listMics() {
+  const wanted = localStorage.getItem("mic") || "";
+  let found = [];
+  try { found = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput" && d.label && !["default", "communications"].includes(d.deviceId)); } catch {}
+  const options = [new Option(t("micDefault"), ""), ...found.map((d) => new Option(d.label, d.deviceId))];
+  $("mics").replaceChildren(...options);
+  $("mics").value = found.some((d) => d.deviceId === wanted) ? wanted : "";
+}
+$("mics").onchange = () => localStorage.setItem("mic", $("mics").value);
+if (navigator.mediaDevices) { listMics(); navigator.mediaDevices.ondevicechange = listMics; }
+let mode = "live", uploading = null, opened = null, local = null, fileTrouble = "", watching = null, opening = null;
+const fdirButtons = [...document.querySelectorAll("#fpair button")];
+fdirButtons[0].textContent = t("en"); fdirButtons[1].textContent = t("zhDir");
+const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
+// something that loses work is asked twice, in place: no dialog
+function twice(button, label, sure, act) {
+  button.textContent = label;
+  button.onclick = () => {
+    if (button.dataset.sure) { delete button.dataset.sure; button.textContent = label; return act(); }
+    button.dataset.sure = "1"; button.textContent = sure;
+    setTimeout(() => { if (button.dataset.sure) { delete button.dataset.sure; button.textContent = label; } }, 4000);
+  };
+}
+const tell = (msg) => control && control.send(JSON.stringify(msg));
 let session = "idle", direction = "en", asked = false, live = null;
 let transcript = { heard: [], partial: "", spoken: [] }, breaks = [];
 const samples = [];
@@ -199,11 +414,19 @@ const stats = { final: 0, interp: 0, last: "", chunks: 0, peak: 0, frames: 0 };
 
 function render() {
   const v = view(state, connected);
-  for (const name of ["loading", "gone", "setup", "installing", "failed", "main"]) $("v-" + name).hidden = name !== v;
-  const status = !connected ? "sOff" : session === "running" ? "sLive"
+  for (const name of ["loading", "gone", "setup", "installing", "failed"]) $("v-" + name).hidden = name !== v;
+  $("modes").hidden = v !== "main";
+  $("v-main").hidden = v !== "main" || mode === "file";
+  $("v-file").hidden = v !== "main" || mode !== "file";
+  for (const b of $("modes").children) {
+    b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+    // microphone and computer sound are one session: no changing horses while it runs
+    b.disabled = session !== "idle" && b.dataset.mode !== "file" && b.dataset.mode !== began;
+  }
+  const status = !connected ? "sOff" : state && state.busy === "room" ? "sCast" : session === "running" ? "sLive" : state && state.busy === "job" ? "sFile"
     : { "need-setup": "sSetup", installing: "sInstalling", starting: "sStarting", ready: "sReady", failed: "sFailed" }[state ? state.phase : ""] || "sOff";
   $("status").textContent = t(status);
-  $("status").dataset.on = status === "sLive" ? "live" : status === "sReady" ? "ready" : "off";
+  $("status").dataset.on = status === "sLive" || status === "sFile" || status === "sCast" ? "live" : status === "sReady" ? "ready" : "off";
   if (!state) return;
   if (v === "setup") {
     const short = state.missing_bytes - state.free_bytes;
@@ -226,15 +449,217 @@ function render() {
     $("failed-title").innerHTML = t(state.failed_at === "translation" ? "mtFailedTitle" : "failedTitle");
     $("reason").textContent = state.error || "";
   }
-  if (v === "main") {
+  const playing = v === "main" && mode === "file" && fileView(state, { uploading: !!uploading, opened: opened && opened.id }) === "done";
+  if (opened && !playing) for (const m of [...$("player").querySelectorAll("video, audio"), opened.follow]) if (m) m.pause();   // nothing plays unseen
+  if (v === "main" && mode === "file") renderFile();
+  if (v === "main" && mode !== "file") {
+    const tab = mode === "tab";
+    $("hear").hidden = !tab;
+    for (const b of $("hear").querySelectorAll("button")) { b.setAttribute("aria-pressed", String(b.dataset.hear === hear)); b.disabled = !!(live && !live.suppressed); }
+    const hint = !tab ? "" : live && !live.suppressed ? t("tabUnmuted") : session === "idle" ? t("tabHint") : "";
+    $("tabhint").textContent = hint; $("tabhint").hidden = !hint;
+    const cast = mode === "cast", mine = !!(live && live.source === "cast");
+    const ending = castClosing || state.cast === "ending";
+    const again = cast && session === "idle" && state.cast === "lost" && !ending;   // a broadcast waiting for its sound
+    $("microw").hidden = !(cast && session === "idle");
+    $("castbox").hidden = !(cast && mine && live.cast);
+    if (mine && live.cast) $("castcount").textContent = zh ? `${live.count || 0} 人在听` : `${live.count || 0} listening`;
+    const note = !(cast && !mine && session === "idle") ? "" : ending ? t("castEnding") : { lost: t("castLost"), on: t("castElsewhere") }[state.cast] || "";
+    $("castnote").textContent = note; $("castnote").hidden = !note;
+    $("castendrow").hidden = !note || ending;
     const go = $("go");
-    go.textContent = session === "running" ? t("stop") : session === "loading" ? t("loading") : state.phase === "ready" ? t("start") : t("preparing");
-    go.disabled = !(session === "running" || canStart(state, session));
+    go.textContent = session === "running" ? t(mine ? "castStop" : "stop") : session === "loading" ? t("loading")
+      : state.phase !== "ready" ? t("preparing") : again ? t("castAgain") : cast ? t("castStart") : t("start");
+    go.disabled = !(session === "running" || canStart(state, session) || again) || (cast && ending);
     go.hidden = session === "asking";
     $("ask").hidden = session !== "asking";
-    for (const b of dirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = !canSwitch(session); }
+    for (const b of dirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = !canSwitch(session) || mine || (cast && !!state.cast); }
+    const why = { live: "busyLive", room: "busyRoom" }[state.busy] || "busyFile";
+    const held = session === "idle" && state.busy && !(cast && state.busy === "room") ? t(why) : "";
+    if (held) trouble(held);
+    else if ([t("busyFile"), t("busyLive"), t("busyRoom")].includes($("trouble").textContent)) trouble("");
     paint();
   }
+}
+
+function renderFile() {
+  const fv = fileView(state, { uploading: !!uploading, opened: opened && opened.id });
+  for (const name of ["notready", "empty", "upload", "run", "failed", "done"]) $("f-" + name).hidden = name !== fv;
+  if (fv === "empty") {
+    const free = !state.busy && state.phase === "ready";
+    $("choose").disabled = !free;
+    $("fbusy").hidden = !["live", "room"].includes(state.busy);
+    $("fbusy").textContent = t(state.busy === "room" ? "busyRoom" : "fBusyLive");
+    $("ftrouble").textContent = fileTrouble; $("ftrouble").hidden = !fileTrouble;
+    for (const b of fdirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = session !== "idle"; }
+    const shelf = $("shelf");
+    shelf.replaceChildren();
+    for (const f of state.files || []) {
+      if (f.state === "running") continue;
+      const li = el("li"), does = el("span", "does");
+      const facts = [f.state === "done" ? (f.seconds ? clock(f.seconds) : "") : t("unfinished"), f.when ? new Date(f.when * 1000).toLocaleDateString() : "", human(f.bytes)];
+      li.append(el("span", "name", f.name), does, el("span", "facts", facts.filter(Boolean).join(" · ")));
+      const first = el("button", "quiet", f.state === "done" ? t("open") : t("retry"));
+      first.disabled = f.state !== "done" && !free;
+      first.onclick = () => (f.state === "done" ? openJob(f.id) : tell({ do: "file-retry", id: f.id }));
+      const del = el("button", "quiet");
+      twice(del, t("del"), t("delSure"), () => tell({ do: "file-delete", id: f.id }));
+      does.append(first, del);
+      shelf.append(li);
+    }
+  }
+  if (fv === "upload") {
+    $("up-name").textContent = uploading.name;
+    const f = uploading.size ? uploading.sent / uploading.size : 0;
+    $("up-bar").firstElementChild.style.transform = `scaleX(${f})`;
+    $("up-bar").setAttribute("aria-valuenow", String(Math.round(f * 100)));
+    $("up-figures").textContent = `${human(uploading.sent)} / ${human(uploading.size)}`;
+  }
+  if (fv === "run") {
+    const job = state.job, f = jobFraction(job), left = jobEta(job);
+    $("run-name").textContent = job.name;
+    let seen = job.stage === "prepare";
+    for (const li of $("stages").children) {
+      if (li.dataset.stage === job.stage) { li.dataset.on = "now"; seen = true; } else li.dataset.on = seen ? "" : "done";
+    }
+    $("run-bar").firstElementChild.style.transform = `scaleX(${f})`;
+    $("run-bar").setAttribute("aria-valuenow", String(Math.round(f * 100)));
+    const count = job.stage === "transcribe" && job.total ? `${clock(job.done)} / ${clock(job.total)}`
+      : (job.stage === "translate" || job.stage === "synthesize") && job.total ? `${job.done} / ${job.total}` : "";
+    const label = { transcribe: "stTranscribe", translate: "stTranslate", synthesize: "stSynthesize", align: "stAlign" }[job.stage];
+    $("run-figures").textContent = label ? [t(label), count, left === null ? "" : duration(left, zh)].filter(Boolean).join(" · ") : t("stPrepare");
+    $("run-said").textContent = job.text || "";
+  }
+  if (fv === "failed") {
+    const job = state.job;
+    const why = { "no-audio": "eNoAudio", unreadable: "eUnreadable", "no-speech": "eNoSpeech", disk: "eDisk", mt: "eMt", tts: "eTts",
+                  "model-missing": "eModel", cancelled: "eCancelled" }[job.error] || "eCrashed";
+    $("fail-why").textContent = t(why);
+    const detail = ["eCrashed", "eMt", "eTts", "eModel"].includes(why) ? job.detail || "" : "";
+    $("fail-detail").textContent = detail; $("fail-detail").hidden = !detail;
+    $("fail-copy").hidden = !detail;
+    const again = (state.files || []).some((f) => f.id === job.id) && !["eNoAudio", "eUnreadable", "eNoSpeech", "eCancelled"].includes(why);
+    $("fail-retry").hidden = !again;
+    $("fail-other").style.marginLeft = again ? "" : "0";
+  }
+}
+
+// ---- a finished file: the picture or the original sound leads, the interpretation follows it ----
+async function openJob(id) {
+  if (opening === id) return;
+  opening = id;
+  try {
+    const base = `/files/${id}/`;
+    const get = async (name) => { const r = await fetch(base + name); if (!r.ok) throw new Error(t("openFailed")); return r; };
+    const meta = await (await get("meta.json")).json();
+    const blob = async (name) => URL.createObjectURL(await (await get(name)).blob());
+    const mine = local && local.id === id ? local.file : null;
+    const o = { id, meta, interp: await blob("interp.m4a"), lead: mine ? URL.createObjectURL(mine) : await blob("source.m4a"),
+                picture: !!mine && (mine.type.startsWith("video/") || looksLikeVideo(mine.name)), fallback: !mine };
+    closeJob();
+    opened = o; mode = "file";
+    build(base);
+  } catch (e) { fileTrouble = String(e.message || e); }
+  opening = null;
+  render();
+}
+
+function closeJob() {
+  if (!opened) return;
+  for (const m of $("player").querySelectorAll("video, audio")) m.pause();
+  if (opened.follow) opened.follow.pause();
+  $("player").replaceChildren();
+  URL.revokeObjectURL(opened.interp); URL.revokeObjectURL(opened.lead);
+  opened = null;
+}
+
+function build(base) {
+  const o = opened, meta = o.meta, name = meta.name || "";
+  $("done-name").textContent = name;
+  const lead = el(o.picture ? "video" : "audio"), follow = new Audio(o.interp);
+  lead.controls = true; lead.preload = "auto"; lead.src = o.lead; if (o.picture) lead.playsInline = true;
+  o.follow = follow;
+  $("player").replaceChildren(lead);
+  const note = (key) => { $("done-note").textContent = key ? t(key) : ""; $("done-note").hidden = !key; };
+  note(o.fallback && looksLikeVideo(name) ? "pictureHint" : "");
+  const mix = () => { const v = volumes(+$("mix").value); lead.volume = v.source; follow.volume = v.interp; };
+  mix(); $("mix").oninput = mix;
+  lead.onplay = () => { follow.currentTime = lead.currentTime; follow.playbackRate = lead.playbackRate; follow.play().catch(() => {}); };
+  lead.onpause = () => { if (!lead.ended) follow.pause(); };          // the interpretation may run past the end of the source
+  lead.onseeking = () => { follow.currentTime = lead.currentTime; if (lead.paused) follow.pause(); };
+  lead.onratechange = () => { follow.playbackRate = lead.playbackRate; };
+  lead.onerror = async () => {   // a container or codec the browser cannot play: the sound the service kept
+    if (o.fallback || opened !== o) return;
+    o.fallback = true; o.picture = false;
+    URL.revokeObjectURL(o.lead);
+    o.lead = URL.createObjectURL(await (await fetch(base + "source.m4a")).blob());
+    if (opened === o) { build(base); note(looksLikeVideo(name) ? "pictureBad" : ""); }
+  };
+  const cols = [$("f-src"), $("f-tgt")];
+  for (const c of cols) c.replaceChildren();
+  meta.sentences.forEach((sn, i) => {
+    for (const [c, text] of [[cols[0], sn.src], [cols[1], sn.text]]) {
+      const p = el("p", "", text); p.dataset.i = String(i);
+      p.onclick = () => { lead.currentTime = sn.a; lead.play(); };
+      c.append(p);
+    }
+  });
+  const marks = meta.sentences.map((sn) => ({ start: sn.a }));   // lit when the original says it, which is where a click goes
+  let lit = -1;
+  lead.ontimeupdate = () => {
+    if (!lead.ended && !lead.paused && Math.abs(follow.currentTime - lead.currentTime) > 0.12) follow.currentTime = lead.currentTime;
+    const at = cueAt(marks, lead.currentTime);
+    if (at === lit) return;
+    lit = at;
+    for (const c of cols) for (const p of c.children) {
+      const on = +p.dataset.i === at;
+      p.classList.toggle("now", on);
+      if (on) c.scrollTop = p.offsetTop - c.offsetTop - c.clientHeight / 3;
+    }
+  };
+  const stem = baseName(name) || "dragoman";
+  const link = (a, file, as, text) => { a.href = file; a.download = as; if (text) a.textContent = text; };
+  link($("dl-audio"), o.interp, `${stem}.interp.m4a`);
+  link($("dl-src"), base + "source.srt", `${stem}.${meta.direction}.srt`, `${t("dlSrt")} · ${meta.direction === "zh" ? "中文" : "English"}`);
+  link($("dl-tgt"), base + "interp.srt", `${stem}.${meta.target}.srt`, `${t("dlSrt")} · ${meta.target === "zh" ? "中文" : "English"}`);
+  if (meta.silent && meta.silent.length) {
+    $("done-note").textContent = zh ? `有 ${meta.silent.length} 句没有配上音，字幕里有。` : `${meta.silent.length} sentence(s) have no speech; they are in the subtitles.`;
+    $("done-note").hidden = false;
+  }
+}
+
+// ---- handing a file over: one piece at a time, the next when the service has it (send() has no backpressure) ----
+function upload(file) {
+  fileTrouble = "";
+  if (!file.size) { fileTrouble = t("upEmpty"); return render(); }
+  const ws = new WebSocket(`ws://${location.host}/file`);
+  const up = uploading = { name: file.name, size: file.size, sent: 0, ws, done: false };
+  const piece = async (from) => {
+    try { ws.send(await file.slice(from, from + (1 << 20)).arrayBuffer()); }
+    catch { fileTrouble = t("upRead"); ws.close(); }
+  };
+  ws.onopen = () => ws.send(JSON.stringify({ name: file.name.slice(0, 255), size: file.size, direction }));
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.kind === "go") { local = { id: m.id, file }; watching = m.id; piece(0); }
+    else if (m.kind === "got") { up.sent = m.bytes; if (m.bytes < file.size) piece(m.bytes); }
+    else if (m.kind === "done") { up.done = true; }
+    else if (m.kind === "error") fileTrouble = m.code === "disk" ? t("eDisk") : m.text || t("upLost");
+    render();
+  };
+  ws.onclose = () => {
+    if (uploading === up) uploading = null;
+    if (!up.done && !fileTrouble && !up.cancelled) fileTrouble = t("upLost");
+    render();
+  };
+  render();
+}
+
+function dropped(file) {
+  if (!file || !state || view(state, connected) !== "main") return;
+  const fv = mode === "file" ? fileView(state, { uploading: !!uploading, opened: opened && opened.id }) : "";
+  if (fv === "done" && opened.fallback && file.name === opened.meta.name) { local = { id: opened.id, file }; openJob(opened.id); }   // the picture, brought back
+  else if ((fv === "empty" || fv === "done") && !state.busy && state.phase === "ready" && state.file_ready) { closeJob(); upload(file); }
 }
 
 function paint() {
@@ -259,7 +684,17 @@ function connect() {
   ws.onopen = () => { connected = true; control = ws; };
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
-    if (m.kind === "state") { if (state && state.phase !== m.phase) samples.length = 0; state = m; }
+    if (m.kind === "state") {
+      const first = !state;
+      if (state && state.phase !== m.phase) samples.length = 0;
+      state = m;
+      if (!m.cast || m.cast === "ending") castClosing = false;
+      if (first && m.cast) mode = "cast";   // before a file left from earlier: the broadcast is waiting for its microphone
+      else if (first && m.job) { mode = "file"; if (m.job.state === "running") watching = m.job.id; else if (m.job.state === "done") openJob(m.job.id); }
+      if (m.job && m.job.state === "done" && m.job.id === watching) { watching = null; openJob(m.job.id); }
+      if (opened && !(m.files || []).some((f) => f.id === opened.id)) closeJob();   // deleted in another tab
+    }
+    else if (m.kind === "job") { if (state) { const { kind, ...job } = m; state.job = job; } }
     else if (state) {
       if (m.kind === "plan") state.plan = m; else state.last = merge(state.last, m);
       if (typeof m.total_done === "number") { samples.push([performance.now() / 1000, m.total_done]); if (samples.length > 200) samples.shift(); }
@@ -272,13 +707,34 @@ function connect() {
 function trouble(text) { $("trouble").textContent = text; $("trouble").hidden = !text; }
 
 async function start() {
-  session = "loading"; trouble(""); render();
+  session = "loading"; began = mode; trouble(""); render();
   transcript = { heard: [], partial: "", spoken: [] }; breaks = [];
+  const source = mode;   // "live" | "tab" | "cast"
+  // the browser's call processing is made for telephony and changes what the recognizer hears
+  const plain = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
   let stream;
   try {
-    // the browser's call processing is made for telephony and changes what the recognizer hears
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-  } catch (e) { session = "idle"; trouble(t("micDenied")); render(); return; }
+    if (source !== "tab") {
+      const chosen = source === "cast" && $("mics").value;
+      try { stream = await navigator.mediaDevices.getUserMedia({ audio: chosen ? { ...plain, deviceId: { exact: chosen } } : plain }); }
+      catch (e) {   // the chosen one was unplugged: whatever the system uses
+        if (!chosen || e.name === "NotAllowedError") throw e;
+        stream = await navigator.mediaDevices.getUserMedia({ audio: plain });
+      }
+      listMics();
+    } else {
+      // Chrome mutes the tab it captures and the page plays it back as loud as the listener wants;
+      // restrictOwnAudio keeps our own interpretation out of a whole-system capture
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: { ...plain, suppressLocalAudioPlayback: true, restrictOwnAudio: true }, systemAudio: "include", selfBrowserSurface: "exclude" });
+      for (const picture of stream.getVideoTracks()) picture.stop();   // Chrome wants it asked for; the sound goes on without it
+    }
+  } catch (e) {   // for a share, NotAllowedError is the person closing Chrome's window: nothing to say
+    session = "idle"; trouble(source !== "tab" ? t("micDenied") : e.name === "NotAllowedError" ? "" : t("tabNo")); render(); return;
+  }
+  const sound = stream.getAudioTracks()[0];
+  if (!sound) { for (const track of stream.getTracks()) track.stop(); session = "idle"; trouble(t("tabSilent")); render(); return; }
+  const suppressed = source === "tab" && sound.getSettings().suppressLocalAudioPlayback === true;
   const capture = new AudioContext({ sampleRate: 16000 }), out = new AudioContext({ sampleRate: 24000 });
   try {
     await Promise.all([capture.audioWorklet.addModule("./js/capture-worklet.js"), out.audioWorklet.addModule("./js/player-worklet.js")]);
@@ -287,22 +743,45 @@ async function start() {
     capture.close(); out.close();
     session = "idle"; trouble(`${t("noStart")} ${e.message || e}`); render(); return;
   }
-  const ws = new WebSocket(`ws://${location.host}/live?direction=${direction}&layout=mono&voices=pool`);
+  // a broadcast: the same microphone to another socket, and nothing comes back to be played here
+  const ws = new WebSocket(source === "cast" ? `ws://${location.host}/room?direction=${direction}` : `ws://${location.host}/live?direction=${direction}&layout=mono&voices=pool`);
   ws.binaryType = "arraybuffer";
   const mic = new AudioWorkletNode(capture, "capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
   capture.createMediaStreamSource(stream).connect(mic);
   const player = new AudioWorkletNode(out, "player", { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [1] });
-  player.connect(out.destination);
-  live = { ws, stream, contexts: [capture, out], ready: false };
+  live = { ws, stream, contexts: [capture, out], ready: false, source, suppressed, route: () => {} };
+  if (suppressed) {   // the tab is silent now: what is heard of it is what this plays
+    const orig = new AudioContext(), gain = new GainNode(orig), mono = new GainNode(orig, { channelCount: 1, channelCountMode: "explicit" });
+    const left = new ChannelMergerNode(orig, { numberOfInputs: 2 }), right = new ChannelMergerNode(out, { numberOfInputs: 2 });
+    orig.createMediaStreamSource(stream).connect(gain);
+    live.contexts.push(orig);
+    live.route = () => {
+      const h = hearing(hear, live.ready, true);
+      gain.gain.value = h.gain;
+      for (const node of [gain, mono, left, player, right]) node.disconnect();
+      if (h.split) { gain.connect(mono).connect(left, 0, 0); left.connect(orig.destination); player.connect(right, 0, 1); right.connect(out.destination); }
+      else { gain.connect(orig.destination); player.connect(out.destination); }
+    };
+    live.route();
+    const mine = live;
+    orig.resume().then(() => { if (live === mine && orig.state !== "running") stop(t("noStart")); });   // or the tab stays mute with nothing in its place
+  } else player.connect(out.destination);
+  if (source === "cast" && navigator.wakeLock) navigator.wakeLock.request("screen").then((lock) => { if (live && live.ws === ws) live.lock = lock; else lock.release(); }, () => {});
+  sound.onended = () => { if (live && live.stream === stream) stop(t({ tab: "tabEnded", cast: "castMicLost" }[source] || "lost")); };
   mic.port.onmessage = (e) => {
     if (!(live && live.ready && ws.readyState === WebSocket.OPEN)) return;
     if (asked && q.get("e2e")) { stats.chunks++; for (const x of new Int16Array(e.data)) stats.peak = Math.max(stats.peak, Math.abs(x)); }
     ws.send(e.data);
   };
   ws.onmessage = (e) => {
+    if (!live || live.ws !== ws) return;   // a word from a session that is already over
     if (typeof e.data !== "string") { stats.frames++; player.port.postMessage(e.data, [e.data]); return; }
     const ev = JSON.parse(e.data);
-    if (ev.kind === "ready") { live.ready = true; session = "running"; }
+    if (ev.kind === "stats") { if (live.count === ev.listeners) return; live.count = ev.listeners; }
+    else if (ev.kind === "ready") {
+      live.ready = true; session = "running"; live.route();
+      if (source === "cast") { live.cast = ev; direction = ev.direction; $("qr").innerHTML = ev.qr; $("addr").textContent = ev.address; }   // the code is drawn by our own service
+    }
     else if (ev.kind === "error") trouble(ev.text);
     else if (ev.kind === "direction") direction = ev.direction;
     else {
@@ -316,10 +795,13 @@ async function start() {
   ws.onclose = () => { if (live && live.ws === ws) stop($("trouble").hidden ? t(session === "running" ? "lost" : "noStart") : ""); };
 }
 
-function stop(why = "") {
+// deliberate: the person pressed Stop. Only that ends a broadcast; a microphone that was unplugged or a
+// connection that dropped leaves it open for the page to bring the sound back.
+function stop(why = "", deliberate = false) {
   const l = live; live = null;
   if (l) {
-    if (l.ws.readyState === WebSocket.OPEN) { l.ws.send("CANCEL"); l.ws.close(); }   // stop means silence now
+    if (l.ws.readyState === WebSocket.OPEN) { if (l.source !== "cast") l.ws.send("CANCEL"); else if (deliberate) { l.ws.send("STOP"); castClosing = true; } l.ws.close(); }   // stop means silence now
+    if (l.lock) l.lock.release();
     for (const track of l.stream.getTracks()) track.stop();
     for (const c of l.contexts) c.close();
   }
@@ -327,15 +809,44 @@ function stop(why = "") {
 }
 
 $("install").onclick = $("retry").onclick = () => control && control.send(JSON.stringify({ do: "install" }));
-$("quit").onclick = () => control && control.send(JSON.stringify({ do: "quit" }));
+$("quit").onclick = () => {   // asked twice, but only while a file is under way
+  const b = $("quit");
+  if (state && state.busy === "job" && !b.dataset.sure) {
+    b.dataset.sure = "1"; b.textContent = t("quitSure");
+    setTimeout(() => { delete b.dataset.sure; b.textContent = t("quit"); }, 4000);
+    return;
+  }
+  tell({ do: "quit" });
+};
+for (const b of $("modes").children) b.onclick = () => {
+  if (session === "asking") session = "idle";   // the question is on the page being left
+  mode = b.dataset.mode; if (session === "idle") trouble(""); render();
+};
+$("castend").onclick = () => tell({ do: "cast-stop" });
+for (const b of $("hear").querySelectorAll("button")) b.onclick = () => { hear = b.dataset.hear; localStorage.setItem("hear", hear); if (live) live.route(); render(); };
+for (const b of fdirButtons) b.onclick = () => { direction = b.dataset.dir; render(); };
+$("choose").onclick = () => $("picker").click();
+$("picker").onchange = () => { const f = $("picker").files[0]; $("picker").value = ""; if (f) upload(f); };
+$("up-cancel").onclick = () => { if (uploading && uploading.ws) { uploading.cancelled = true; uploading.ws.close(); } };
+twice($("run-cancel"), t("fCancel"), t("fCancelSure"), () => { watching = null; tell({ do: "file-cancel" }); });
+$("fail-retry").onclick = () => { watching = state.job.id; tell({ do: "file-retry", id: state.job.id }); };
+$("fail-other").onclick = () => tell({ do: "file-clear" });
+$("fail-copy").onclick = async () => { await navigator.clipboard.writeText(JSON.stringify({ job: state.job, browser: ua }, null, 2)); $("fail-copy").textContent = t("copied"); };
+$("done-other").onclick = () => { const id = opened && opened.id; closeJob(); if (state.job && state.job.id === id) tell({ do: "file-clear" }); render(); };
+// a file let go anywhere on the page must not make the browser leave it for that file
+addEventListener("dragover", (e) => { e.preventDefault(); $("drop").classList.add("over"); });
+addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("drop").classList.remove("over"); });
+addEventListener("drop", (e) => { e.preventDefault(); $("drop").classList.remove("over"); dropped(e.dataTransfer && e.dataTransfer.files[0]); });
+addEventListener("beforeunload", (e) => { if (uploading) e.preventDefault(); });
+setInterval(() => { if (state && state.job && state.job.state === "running" && connected) { state.job.elapsed += 1; if (state.job.stage_elapsed != null) state.job.stage_elapsed += 1; if (mode === "file") render(); } }, 1000);
 $("copy").onclick = async () => {
   await navigator.clipboard.writeText(JSON.stringify({ state, browser: ua }, null, 2));
   $("copy").textContent = t("copied");
 };
 $("go").onclick = () => {
-  if (session === "running") return stop();
-  if (asked) return start();
-  session = "asking"; render();
+  if (session === "running") return stop("", true);
+  if (asked || mode !== "live") return start();   // the headphones question is about a microphone hearing the loudspeaker
+  session = "asking"; began = mode; render();
 };
 $("yes").onclick = () => { asked = true; start(); };
 $("no").onclick = () => { session = "idle"; render(); };
@@ -348,8 +859,33 @@ for (const b of dirButtons) b.onclick = () => {
 const id = fetch("/id").then((r) => r.json()).catch(() => ({}));
 id.then((x) => { $("models").textContent = x.models || ""; });
 
-const demo = q.get("demo");   // ?demo=setup|installing|failed|main|gone: the faces of the page, without a service behind it
-if (demo) {
+// ?demo=setup|installing|failed|main|gone, and file-empty|file-upload|file-run|file-failed|file-done:
+// the faces of the page, without a service behind it
+const demo = q.get("demo");
+if (demo && demo.startsWith("file-")) {
+  connected = true; mode = "file";
+  const shelf = [{ id: "a", name: "季度汇报 Q3 review.mp4", state: "done", seconds: 3460, when: 1797000000, bytes: 1.24e9, silent: 0 },
+                 { id: "b", name: "interview-raw.m4a", state: "interrupted", seconds: null, when: 1796900000, bytes: 48e6, silent: 0 }];
+  state = { phase: "ready", file_ready: true, busy: null, job: null, files: shelf };
+  if (demo === "file-upload") uploading = { name: "季度汇报 Q3 review.mp4", size: 1.24e9, sent: 0.41e9 };
+  if (demo === "file-run") { state.busy = "job"; state.job = { id: "c", name: "季度汇报 Q3 review.mp4", state: "running", stage: "transcribe", done: 1240, total: 3460, elapsed: 700, text: "the second thing we learned this quarter is that retention moves with onboarding" }; }
+  if (demo === "file-failed") state.job = { id: "b", name: "interview-raw.m4a", state: "failed", error: "mt", detail: "sentence 12: timed out" };
+  if (demo === "file-done") {
+    opened = { id: "a", interp: "", lead: "", picture: false, fallback: true, meta: { name: "季度汇报 Q3 review.mp4", direction: "en", target: "zh", silent: [],
+      sentences: [{ a: 0.5, start: 0.5, src: "Good afternoon, everyone.", text: "各位下午好。" }, { a: 2.4, start: 2.4, src: "Today we look at the third quarter.", text: "今天我们来看第三季度。" },
+                  { a: 5.1, start: 5.3, src: "Revenue grew by eleven percent.", text: "收入增长了百分之十一。" }] } };
+    build("/files/a/");
+  }
+  render();
+} else if (demo === "cast") {
+  connected = true; mode = "cast"; session = "running";
+  state = { phase: "ready", busy: "room", cast: "on" };
+  live = { source: "cast", count: 12, cast: { address: "http://192.168.1.23:8781/?key=Qm3x_Ta9" }, ws: { readyState: 3 }, stream: { getTracks: () => [] }, contexts: [] };
+  $("addr").textContent = live.cast.address;
+  $("qr").innerHTML = `<svg viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#f6f1e7"/>${[...Array(441)].map((_, i) => ((i * 7919) % 13 < 6 ? `<rect x="${i % 21}" y="${Math.floor(i / 21)}" width="1" height="1" fill="#1c1814"/>` : "")).join("")}</svg>`;
+  transcript = { heard: ["Technological developments have repeatedly transformed the practice of mathematics."], partial: "", spoken: ["技术的发展一再改变了数学的实践。"] };
+  render();
+} else if (demo) {
   connected = demo !== "gone";
   state = { setup: { phase: "need-setup", missing_bytes: 26.9e9, free_bytes: 310e9 },
             installing: { phase: "installing", plan: { bytes: 26.9e9 }, last: { total_done: 11.3e9, path: "mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf" } },
@@ -366,8 +902,14 @@ if (demo) {
 // ?e2e=en|zh (bench/app_e2e.py): start by itself once ready, stop after `secs`, report on the console.
 // Only a service started for that test (DRAGOMAN_E2E) allows it: a link from another site must
 // never be able to open the microphone without a click.
+if (q.get("e2e") === "tab" && (await id).e2e) {   // bench/tab_e2e.py clicks Start itself (a share needs a real click) and reads this
+  mode = "tab"; direction = q.get("direction") === "zh" ? "zh" : "en";
+  window.dragomanE2E = () => ({ ...stats, heard: transcript.heard, session, suppressed: !!(live && live.suppressed), trouble: $("trouble").textContent });
+  render();
+}
 if (["en", "zh"].includes(q.get("e2e")) && (await id).e2e) {
   direction = q.get("e2e"); asked = true;
+  if (q.get("mode") === "cast") mode = "cast";   // the same, as a broadcast: the page brings the fake microphone to /room
   const secs = +(q.get("secs") || 60);
   const wait = setInterval(() => {
     if (!canStart(state, session)) return;
@@ -377,7 +919,7 @@ if (["en", "zh"].includes(q.get("e2e")) && (await id).e2e) {
       if (session !== "running") return;
       clearInterval(began);
       setTimeout(() => {
-        console.log("E2E " + JSON.stringify({ ...stats, heard: transcript.heard }));
+        console.log("E2E " + JSON.stringify({ ...stats, heard: transcript.heard, cast: !!(live && live.cast && $("qr").firstElementChild && !$("castbox").hidden) }));
         stop();
       }, secs * 1000);
     }, 100);

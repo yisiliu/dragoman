@@ -191,6 +191,13 @@ def serve(host, port, direction, layout, clone_audio=None, clone_text=None, glos
                 # a daemon thread, not to_thread: an executor thread blocked in read() is joined
                 # at exit and would keep a SIGTERMed process alive
                 threading.Thread(target=watch, daemon=True).start()
+            import signal
+
+            def ended():
+                raise SystemExit(143)
+            # not cli.py's handler, which raises wherever Python happens to be: inside a __del__ that is swallowed
+            # and the signal is lost (seen with `dragoman app`, 3 of about 15 runs, 2026-12-24)
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, ended)
             try:
                 await asyncio.Future()
             finally:   # stdin closed, SIGTERM, Ctrl-C: only a server this process started

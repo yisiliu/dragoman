@@ -51,7 +51,6 @@
 
 - Apple Silicon 的 Mac（用到 MLX）。开发和测量都在 M3 Max / 128 GB 上做，更小的机器没测过。光翻译模型就有 17 GB。
 - Python 3.12。`pip install -e .` 会装好钉了版本的依赖（`pyproject.toml`）和 `dragoman` 命令。
-- `ffmpeg`。
 - llama.cpp 的 b11064 版本（旧版本会报 `unknown model architecture: 'hy_v3'`）。`dragoman setup` 会下载它。
 - Node.js，只有扩展的测试需要。
 - 模型，共 27 GB，用 `dragoman setup` 下载：
@@ -63,6 +62,16 @@
   - 放在 `DRAGOMAN_MODELS` 指定的目录；没设时，已有 `~/Workspace/models/dragoman/` 就用它，否则是 `~/Library/Application Support/Dragoman/models`。
 
 ## 快速开始
+
+**装好以后不用终端**（新功能，目前只在一台 M3 Max 上测过）。在"终端"里粘贴这一行，只需一次：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/yisiliu/dragoman/main/install.sh | sh
+```
+
+它会装好 Dragoman 和它自带的 Python（约 600 MB），并在你个人文件夹的"应用程序"里放一个 Dragoman 图标。双击图标：Chrome 或 Edge 里打开一个页面，第一次会下载模型（27 GB），之后对着麦克风就能实时同传。请戴耳机。在中国大陆，把 `DRAGOMAN_MIRROR=1` 写在 `sh` 前面。详见[使用手册](docs/MANUAL.md)。
+
+**从源码安装**（命令行、基准测试、开发用）：
 
 ```bash
 git clone https://github.com/yisiliu/dragoman && cd dragoman
@@ -81,7 +90,7 @@ dragoman broadcast --direction en --list-devices # 再加 --input-device N；终
 
 上面的步骤都不需要交互输入，可以交给 agent（Claude Code、Codex 之类）去做。可以直接用这段提示词：
 
-> 克隆 https://github.com/yisiliu/dragoman ，按 README 的"快速开始"安装。没有 `ffmpeg` 就用 Homebrew 装。`dragoman setup` 放到后台跑（要下载 27 GB；中断了就再跑一次，会续传），然后跑 `dragoman check`，把还标着 ✗ 的项修好，直到它输出"就绪"（英文系统上是 "Ready"）。
+> 克隆 https://github.com/yisiliu/dragoman ，按 README 的"快速开始"安装。`dragoman setup` 放到后台跑（要下载 27 GB；中断了就再跑一次，会续传），然后跑 `dragoman check`，把还标着 ✗ 的项修好，直到它输出"就绪"（英文系统上是 "Ready"）。
 
 `dragoman live` 需要人来跑：它要用麦克风，第一次运行时 macOS 会弹出麦克风授权。
 
@@ -119,6 +128,8 @@ node --test extension/test/pcm.test.js
 | OpenMDW-1.1 | Nemotron-3.5 多语版（西班牙语识别，可选） |
 | 网易有道模型使用许可协议，非 OSI 许可 | Confucius4-R2T2（离线识别，只有 `dragoman file` 用） |
 | MIT | silero-vad、llama.cpp |
+| BSD-3-Clause；它的安装包里带的 FFmpeg 库是 GPL 构建（含 x264、x265） | PyAV（读录音和视频，`dragoman file` 和网页的文件页用） |
+| BSD-3-Clause（aiortc、aioice、pylibsrtp），Apache-2.0（cryptography、pyOpenSSL、google-crc32c），MIT（pyee、ifaddr），ISC（dnspython） | aiortc 和它带进来的包：广播听众那一路的 WebRTC |
 
 `bench/fixtures/` 和 `src/dragoman/assets/` 里的音频由 Qwen3-TTS CustomVoice 的预置音色合成（Apache-2.0），音色池那几段合成后又做了变速。没有任何真人录音。
 

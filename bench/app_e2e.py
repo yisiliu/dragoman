@@ -37,7 +37,7 @@ def answering():
         return False
 
 
-def one(wav48, direction, secs, tmp):
+def one(wav48, direction, secs, tmp, mode="live"):
     log = os.path.join(tmp, "chrome.log")
     with open(log, "w") as out:
         chrome = subprocess.Popen(
@@ -45,7 +45,7 @@ def one(wav48, direction, secs, tmp):
              "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
              f"--use-file-for-fake-audio-capture={wav48}", "--disable-features=AudioServiceSandbox",
              "--autoplay-policy=no-user-gesture-required", "--mute-audio", "--enable-logging=stderr", "--v=0",
-             f"http://127.0.0.1:{PORT}/?e2e={direction}&secs={secs}"], stdout=out, stderr=subprocess.STDOUT)
+             f"http://127.0.0.1:{PORT}/?e2e={direction}&secs={secs}&mode={mode}"], stdout=out, stderr=subprocess.STDOUT)
     result, t0 = None, time.monotonic()
     while time.monotonic() - t0 < secs + 90 and result is None:
         time.sleep(1)
@@ -65,6 +65,8 @@ def main():
     ap.add_argument("--direction", default="en")
     ap.add_argument("--secs", type=int, default=60)
     ap.add_argument("--runs", type=int, default=3)
+    ap.add_argument("--mode", default="live", choices=("live", "cast"),
+                    help="cast: the page starts a broadcast instead (its listeners' door is bound to 127.0.0.1 for the test)")
     a = ap.parse_args()
     if answering():
         sys.exit(f"something already answers on {PORT}: stop it first")
@@ -73,7 +75,7 @@ def main():
         wav48 = os.path.join(tmp, "mic.wav")   # what Chrome's fake device reads: 48 kHz stereo 16 bit
         y = resample_poly(x, 48000, sr).astype(np.float32)
         sf.write(wav48, np.stack([y, y], 1), 48000, subtype="PCM_16")
-        app = subprocess.Popen([sys.executable, "-m", "dragoman", "app"], env=dict(os.environ, DRAGOMAN_E2E="1"),   # lets ?e2e= start by itself
+        app = subprocess.Popen([sys.executable, "-m", "dragoman", "app"], env=dict(os.environ, DRAGOMAN_E2E="1", DRAGOMAN_ROOM_HOST="127.0.0.1"),   # lets ?e2e= start by itself
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             for _ in range(40):
@@ -84,15 +86,16 @@ def main():
                 sys.exit("dragoman app did not start")
             ok = True
             for i in range(a.runs):
-                result, unread = one(wav48, a.direction, a.secs, tmp)
+                result, unread = one(wav48, a.direction, a.secs, tmp, a.mode)
                 if result is None:
                     print(f"run {i + 1}: no report from the page" + (" (the fake microphone could not read the file)" if unread else ""))
                     ok = False
                     continue
-                good = result["final"] >= 3 and result["interp"] >= 10
+                good = result["final"] >= 3 and result["interp"] >= 10 and (a.mode == "live" or result["cast"])
                 ok &= good
                 print(f"run {i + 1}: final={result['final']} interp={result['interp']} {'ok' if good else 'TOO FEW'}"
                       f"  (microphone: {result['chunks']} chunks, peak {result['peak']}; {result['frames']} frames back"
+                      + (f"; QR code and address shown: {result['cast']}" if a.mode == "cast" else "")
                       + ("; Chrome could not read the recording" if unread else "") + ")")
                 if not result["chunks"]:
                     print("    the page got nothing from the microphone. With the display asleep macOS runs no audio at all:"
