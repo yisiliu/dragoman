@@ -156,6 +156,7 @@ const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
   split: (l) => `听译音 ${l.interp} · 听原声 ${l.source} · 只看字幕 ${l.none}`,
   device: (n) => `输入设备：${n}`, client: "浏览器扩展推来的声音", waiting: "还没有音源：在下面选输入设备，或在会议标签页上点扩展的开始",
   quiet: (s) => `音源已经 ${s} 秒没有信号`, hot: "太响了，会削波：把输入调小", level: (db) => `峰值 ${db} dB`,
+  busy: "这台电脑正忙，译音会慢几秒。关掉别的占显卡的程序（视频、别的模型）会好些。",
   queued: (s) => `排队 ${s} 秒`, behind: (s) => `排队 ${s} 秒：译音落在后面，讲者说得比它念得快`,
   dropped: (n) => `慢连接累计丢帧 ${n}`, stopped: (e) => `同传已停止：${e}。重选一次语言方向可以重新启动它。`,
   settings: "设置", sDirection: "语言方向", sDevice: "音源", sVoices: "译音音色", sKey: "收听口令", sGlossary: "术语表", sStage: "会场大屏",
@@ -174,6 +175,7 @@ const T = (navigator.language || "").toLowerCase().startsWith("zh") ? {
   device: (n) => `Input device: ${n}`, client: "Audio brought by the browser extension",
   waiting: "No source yet: pick an input device below, or press start in the extension on the meeting's tab",
   quiet: (s) => `No signal from the source for ${s} s`, hot: "Too hot, it will clip: turn the input down", level: (db) => `peak ${db} dB`,
+  busy: "This computer is busy and the interpretation will trail by seconds. Closing whatever else uses the graphics chip (video, other models) helps.",
   queued: (s) => `${s} s queued`, behind: (s) => `${s} s queued: the interpretation is behind, the speaker is faster than it can say`,
   dropped: (n) => `${n} frames dropped on slow connections`, stopped: (e) => `The interpretation has stopped: ${e}. Pick the direction again to restart it.`,
   settings: "Settings", sDirection: "Direction", sDevice: "Source", sVoices: "Voice", sKey: "Listening key", sGlossary: "Glossary", sStage: "Hall screen",
@@ -268,7 +270,7 @@ function stats(s) {
   else if (s.in.db > -1) note("inNote", T.hot, true);
   else note("inNote", T.level(Math.round(s.in.db)));
   meter("outMeter", s.out.db);
-  note("outNote", s.queued >= BEHIND_AFTER ? T.behind(s.queued.toFixed(1)) : T.queued(s.queued.toFixed(1)), s.queued >= BEHIND_AFTER);
+  note("outNote", s.queued >= BEHIND_AFTER ? T.behind(s.queued.toFixed(1)) : s.slow ? T.busy : T.queued(s.queued.toFixed(1)), s.queued >= BEHIND_AFTER || s.slow);
 }
 
 // the last few lines of each side: enough to see that it hears and speaks, not a transcript

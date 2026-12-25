@@ -68,10 +68,15 @@ def timeline(events):
     heard = [[round(e["t"] - t0, 2), int(e["event"] == "final"), tidy(e["text"])]
              for e in events if e["event"] in ("partial", "final")]
     mt = {e["seq"]: e for e in events if e["event"] == "mt_done"}
+    for j in (e for e in events if e["event"] == "joined"):   # one piece of sound for several units: all their words, the whole stretch
+        inside = [mt[s] for s in range(j["first"], j["seq"] + 1) if s in mt]
+        mt[j["first"]] = dict(inside[0], text=("" if "\u4e00" <= inside[0]["text"][:1] <= "\u9fff" else " ").join(x["text"] for x in inside), src_end=inside[-1]["src_end"])
+    piece = {j["seq"]: j["first"] for j in events if j["event"] == "joined"}
     ends = {}
     for e in events:
         if e["event"] == "audio":
-            ends[e["seq"]] = max(ends.get(e["seq"], 0.0), e["t"] + e["dur"] - t0)
+            k = piece.get(e["seq"], e["seq"])
+            ends[k] = max(ends.get(k, 0.0), e["t"] + e["dur"] - t0)
     units = [dict(a=round(e["t"] - t0, 2), b=round(ends.get(e["seq"], e["t"] - t0 + 1), 2),
                   s0=mt[e["seq"]]["src_start"], s1=mt[e["seq"]]["src_end"], text=mt[e["seq"]]["text"])
              for e in events if e["event"] == "play_start"]

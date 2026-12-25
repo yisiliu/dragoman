@@ -72,6 +72,11 @@ PRODUCT = dict(
     # 0.49s en over 16 units); tts_trim_head drops it as the audio streams. bench.py, fixtures:
     # speech lag 5.10 -> 4.82s en->zh, 6.80 -> 6.52s zh->en.
     tts_trim_head=True,
+    # tts_join: how many units that are already waiting the voice says in one go (tts_worker.fold).
+    # With nothing else on the GPU nothing ever waits and 3 is the same as 1 (62 and 20 units, none
+    # joined; bench.py both gates PASS). With a load that makes the voice queue (classroom clip,
+    # zh->en, one run each): wait for the first sound, median 4.6 / 5.6 / 10.1 s at 1, 1.9 / 2.0 s at 3.
+    tts_join=3,
     # whose voice speaks (dragoman/voices.py), when the caller names no reference recording:
     #   "pool"    the source speaker is tracked; each gets a synthetic voice of their gender
     #   "speaker" as pool, then the speaker's own voice once 5 s of it have been heard

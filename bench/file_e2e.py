@@ -2,10 +2,12 @@
 job on /control, fetch the results. Starts its own service on a spare port (translation server on
 8790, as the app; about 20 s to load) with a throwaway files folder.
 
-    python file_e2e.py [--wav fixtures/zh_talk.wav] [--direction zh] [--restart] [--glossary terms.tsv]
+    python file_e2e.py [--wav fixtures/zh_talk.wav] [--direction zh] [--restart] [--glossary terms.tsv] [--again]
 
 --restart also ends the service in the middle of the job and starts it again: the job must be
 listed as interrupted, and trying it again must finish it without listening twice.
+--again uploads nothing: the recording is put there as a finished broadcast's record and the page's
+"interpret it again" is asked for it ({"do": "file-again"}); the record must still be there after.
 --glossary keeps the file's terms as a glossary the way the page does (WS /glossary), uploads with
 its id, and counts each term in the two subtitle files; without it the same terms are only counted.
 """
@@ -79,8 +81,25 @@ def fetch(port, job, name):
     return urllib.request.urlopen(req, timeout=30).read()
 
 
+def a_broadcast(files, wav, direction):
+    """What castrecord.finish leaves of a broadcast, as far as jobs.again reads it -> its id."""
+    import soundfile as sf
+    from dragoman.media import write_m4a
+    cast = "ca57" * 8
+    folder = os.path.join(files, cast)
+    os.makedirs(folder)
+    x, sr = sf.read(wav, dtype="float32")
+    write_m4a(os.path.join(folder, "source.m4a"), [x], sr, bitrate=48000)
+    for name, value in (("job.json", dict(name="Broadcast", direction=direction, kind="cast", created=int(time.time()))),
+                        ("meta.json", dict(kind="cast", source_duration=round(len(x) / sr, 2), finished=int(time.time()), silent=[], sentences=[]))):
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+    return cast
+
+
 async def run(args, port, files):
     origin = f"http://127.0.0.1:{port}"
+    cast = a_broadcast(files, args.wav, args.direction) if args.again else None
     proc = start(port, files)
     try:
         async with websockets.connect(f"ws://127.0.0.1:{port}/control", origin=origin) as ws:
@@ -89,8 +108,15 @@ async def run(args, port, files):
             t0 = time.time()
             rows = load(args.glossary or args.count) if args.glossary or args.count else []
             kept = await keep(port, origin, rows, args.direction) if args.glossary else None
-            job = await upload(port, origin, args.wav, args.direction, kept)
-            print(f"uploaded {os.path.getsize(args.wav) / 1e6:.1f} MB in {time.time() - t0:.2f} s -> {job}")
+            if cast:
+                await ws.send(json.dumps({"do": "file-again", "id": cast}))
+                began = await until(ws, lambda m: m["kind"] == "state" and m["job"] and m["job"]["state"] == "running", 60)
+                job = began["job"]["id"]
+                assert job != cast and began["job"]["name"].startswith("Broadcast ·"), began["job"]
+                print(f"the broadcast's record is being interpreted again as {job}: {began['job']['name']}")
+            else:
+                job = await upload(port, origin, args.wav, args.direction, kept)
+                print(f"uploaded {os.path.getsize(args.wav) / 1e6:.1f} MB in {time.time() - t0:.2f} s -> {job}")
             if args.restart:
                 await until(ws, lambda m: m["kind"] == "job" and m["stage"] == "translate", 900)
                 proc.terminate()
@@ -117,6 +143,8 @@ async def run(args, port, files):
                 done = await until(ws, lambda m: m["kind"] == "state" and m["job"] and m["job"]["state"] != "running", 3600)
         assert done["job"]["state"] == "done", done["job"]
         assert done["busy"] is None
+        if cast:
+            assert {(f["id"], f["state"], f["kind"]) for f in done["files"]} == {(cast, "done", "cast"), (job, "done", "file")}, done["files"]
         meta = json.loads(fetch(port, job, "meta.json"))
         results = os.path.join(files, "fetched")
         os.makedirs(results, exist_ok=True)
@@ -149,6 +177,7 @@ if __name__ == "__main__":
     ap.add_argument("--count", metavar="TSV", help="interpret without a glossary and count these terms all the same")
     ap.add_argument("--direction", default="zh")
     ap.add_argument("--restart", action="store_true")
+    ap.add_argument("--again", action="store_true")
     ap.add_argument("--port", type=int, default=8782)
     a = ap.parse_args()
     with tempfile.TemporaryDirectory() as tmp:

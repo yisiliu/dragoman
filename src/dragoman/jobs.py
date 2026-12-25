@@ -78,13 +78,39 @@ def seal(folder, head, terms=None):
     """The upload is whole: from now on the folder is a job. terms: the [(source, target)] of the
     glossary it was uploaded with, kept beside it - a retry reuses the transcript and the
     translations it already has, so it must not see a glossary edited or deleted since."""
-    if terms:
-        with open(os.path.join(folder, "glossary.json"), "w", encoding="utf-8") as f:
-            json.dump(terms, f, ensure_ascii=False)
+    keep_terms(folder, terms)
     tmp = os.path.join(folder, "job.json.part")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dict(head, created=int(time.time())), f, ensure_ascii=False)
     os.replace(tmp, os.path.join(folder, "job.json"))
+
+
+def keep_terms(folder, terms):
+    if terms:
+        with open(os.path.join(folder, "glossary.json"), "w", encoding="utf-8") as f:
+            json.dump(terms, f, ensure_ascii=False)
+
+
+def again(root, job, suffix, free=None, into=None):
+    """A finished broadcast's original sound as a new file job -> (id, head), or None. The broadcast
+    was interpreted as it was spoken; the file job hears each sentence whole before it translates
+    (what that is worth on the same recording: docs/TECH-STACK.md, 2026-12-25). The record stays.
+    into: an (id, folder) from new() that the caller already guards against scan()."""
+    folder = folder_of(root, job)
+    head = folder and _json(os.path.join(folder, "job.json"))
+    sound = folder and os.path.join(folder, "source.m4a")
+    other = {"en": "zh", "zh": "en"}   # a file job knows these two; a broadcast into a third language is not redone as one
+    if not head or head.get("kind") != "cast" or head.get("target", other.get(head.get("direction"))) != other.get(head.get("direction")) \
+            or not os.path.isfile(os.path.join(folder, "meta.json")) or not os.path.isfile(sound):
+        return None
+    size = os.path.getsize(sound)
+    if not room(size, shutil.disk_usage(root).free if free is None else free):
+        return None
+    new_id, to = into or new(root)
+    shutil.copyfile(sound, os.path.join(to, "source"))
+    head = dict(name=str(head.get("name", "")) + suffix, size=size, direction=head["direction"])
+    seal(to, head, terms(folder))
+    return new_id, head
 
 
 def terms(folder):
@@ -195,7 +221,7 @@ def file_command(raw):
     what, job = msg.get("do"), msg.get("id")
     if what in ("file-cancel", "file-clear"):
         return what, None
-    if what in ("file-delete", "file-retry", "file-export") and isinstance(job, str) and ID.fullmatch(job):
+    if what in ("file-delete", "file-retry", "file-export", "file-again") and isinstance(job, str) and ID.fullmatch(job):
         return what, job
     if what == "file-reveal":
         return what, None

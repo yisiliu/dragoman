@@ -99,6 +99,7 @@ def main():
                     help="bring a slow reference up to a talking pace before cloning (config tts_ref_max_tempo); "
                          "similarity is still scored against the recording as it is")
     ap.add_argument("--tempo", type=float, default=1.0, help="time-stretch every segment (the backlog stretch at full)")
+    ap.add_argument("--join", type=int, default=1, help="say this many units as one piece (config tts_join, when the voice is behind)")
     args = ap.parse_args()
     ref, ref_text = (args.ref, args.ref_text) if args.ref else clone_ref(args.target)
     os.makedirs(OUT, exist_ok=True)
@@ -111,6 +112,12 @@ def main():
         ref_pcm = ref_pcm.mean(axis=1)
     ref_emb = verifier.embed(ref_pcm, ref_sr)
     units = UNITS[args.target]
+    if args.join > 1:
+        from dragoman.tts_worker import fold
+        items, units = [(i, args.target, u, 1.0, None) for i, u in enumerate(units)], []
+        while items:
+            piece, _, items = fold(items[0], items[1:], args.join)
+            units.append(piece[2])
     print(f"target={args.target} ref={ref} ({len(ref_pcm) / ref_sr:.1f}s) units={len(units)}\n")
     print(f"{'setup':22s} {'sim_ref':>8s} {'min':>6s} {'spread':>7s} {'drift':>8s} {'pairwise':>9s} "
           f"{'own_enc':>8s} {'err':>6s} {'1st chunk':>10s} {'RTF':>5s} {'audio':>6s}")

@@ -29,7 +29,7 @@ from urllib.parse import quote, urlparse
 
 import numpy as np
 
-from dragoman.broadcast import PAGE, Hub, attend, join_code, key_ok, more_files, seats_for
+from dragoman.broadcast import OVER, PAGE, Hub, attend, join_code, key_ok, more_files, seats_for
 
 PORT = 8781     # tried first; any free one otherwise - the address shown carries the one in use
 LIMIT = 200     # listeners
@@ -87,7 +87,8 @@ class Room:
 
     def stats(self):
         return {"kind": "stats", "listeners": sum(self.hub.census().values()) + self._detached(),
-                "rtc": self.seats.connected() if self.seats else 0, "queued": round(self.li.backlog(), 1)}
+                "rtc": self.seats.connected() if self.seats else 0, "queued": round(self.li.backlog(), 1),
+                "slow": bool(getattr(self.li, "slow", False))}   # the voice is behind: for the host, the listeners are not told
 
     def _detached(self):
         return self.seats.detached() if self.seats else 0
@@ -134,7 +135,9 @@ class Room:
         if self.seats:
             await self.seats.close()
         if self.server:
-            self.server.close()   # also closes every listener's connection
+            # said first: a plain close looks to a listener's page like its own Wi-Fi dropping, and it would retry for ever
+            await asyncio.gather(*(ws.close(OVER, "the broadcast is over") for ws in list(self.sockets)), return_exceptions=True)
+            self.server.close()   # also closes whatever is left
             await self.server.wait_closed()
         li, self.li = self.li, None   # once, whoever else calls this
         if li:

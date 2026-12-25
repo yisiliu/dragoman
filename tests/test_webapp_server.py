@@ -447,6 +447,30 @@ class ServerTest(unittest.TestCase):
 
         self.assertEqual(asyncio.run(go()), 1009)
 
+    def test_1_working_a_record_over_again_waits_for_the_models_like_an_upload(self):
+        cast = os.path.join(self.files, "c" * 32)   # a finished broadcast's record: the models are all that is missing
+        os.makedirs(cast)
+        for name, body in (("job.json", '{"name": "Broadcast", "direction": "zh", "target": "en", "kind": "cast", "created": 5}'),
+                           ("source.m4a", "sound"), ("meta.json", '{"source_duration": 3, "finished": 9}')):
+            with open(os.path.join(cast, name), "w", encoding="utf-8") as f:
+                f.write(body)
+
+        async def go():
+            async with self.ws("/control", self.origin) as ws:
+                await ws.recv()
+                await ws.send(json.dumps({"do": "file-again", "id": "c" * 32}))
+                said = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                there = sorted(os.listdir(self.files))
+                await ws.send(json.dumps({"do": "file-delete", "id": "c" * 32}))
+                while True:
+                    snap = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                    if snap.get("kind") == "state" and [j["id"] for j in snap["files"]] == [DONE]:
+                        return said, there, snap["busy"]
+
+        said, there, busy = asyncio.run(go())
+        self.assertEqual(said, {"kind": "refused", "do": "file-again", "code": "not-ready"})
+        self.assertEqual((there, busy), (["c" * 32, DONE], None))
+
     def test_2_deleting_takes_an_id(self):
         async def go():
             async with self.ws("/control", self.origin) as ws:

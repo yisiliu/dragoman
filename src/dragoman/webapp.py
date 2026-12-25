@@ -11,7 +11,7 @@ One long-running service on this machine only:
                                        models download
                                    page -> server  {"do": "install" | "retry" | "quit"}, and about
                                        files {"do": "file-cancel" | "file-clear"},
-                                       {"do": "file-delete" | "file-retry", "id"}
+                                       {"do": "file-delete" | "file-retry" | "file-again", "id"}
     ws://127.0.0.1:8780/live       the `dragoman serve` protocol (ws_server), one session at a time
     ws://127.0.0.1:8780/file       an upload: {"name", "size", "direction"}, answered {"kind": "go",
                                    "id"}; then the file in binary messages of at most 1 MiB, each
@@ -335,6 +335,26 @@ def serve(port=PORT, idle=IDLE):
             finally:   # whatever happened, the slot is free again
                 busy(None)
 
+        async def again(ws, job_id):
+            """A broadcast's original sound as a file job (jobs.again); the page that asked is told when it cannot be."""
+            async def no(code):
+                await tell(ws, json.dumps({"kind": "refused", "do": "file-again", "code": code}))
+            if box["busy"] or state.phase != "ready" or not state.files["file_ready"]:
+                return await no("busy" if box["busy"] else "not-ready")
+            box["busy"] = "job"   # no await since the test above
+            into = jobs.new(root)
+            box["upload"] = into[0]   # until it is a job: a scan would take the folder for an upload that never finished
+            try:
+                made = await asyncio.to_thread(jobs.again, root, job_id, t(" · 整理稿", " · second pass"), None, into)
+            except Exception:   # the disk filled up while it was copied
+                made = None
+            box["upload"] = None
+            if made is None:
+                jobs.delete(root, into[0])
+                busy(None)
+                return await no("failed")
+            await run_job(*made)
+
         async def export(job_id, source, interp):
             """Not the one slot's business: no model is used, a live session may go on beside it."""
             from dragoman import filejob
@@ -395,7 +415,10 @@ def serve(port=PORT, idle=IDLE):
                             await box["cast"].close(1000, "stopped")   # its handler sees the room gone and frees nothing twice
                         await end_room()
                     elif isinstance(raw, str) and (about := jobs.file_command(raw)):
-                        job_command(*about, raw)
+                        if about[0] == "file-again":
+                            spawn(again(ws, about[1]))
+                        else:
+                            job_command(*about, raw)
             except websockets.ConnectionClosed:
                 pass
             finally:
@@ -502,6 +525,8 @@ def serve(port=PORT, idle=IDLE):
             room = rooms.Room()
 
             def heard(ev):   # on the interpreter's thread
+                if ev.get("kind") == "pace":   # the host reads it in the stats; it is not text for the listeners or the record
+                    return
                 if room.record:
                     room.record.text(ev)
                 loop.call_soon_threadsafe(room.hub.text, ev)
@@ -514,6 +539,7 @@ def serve(port=PORT, idle=IDLE):
                     from dragoman import castrecord
                     when = time.strftime("%m-%d %H:%M")
                     room.record = castrecord.Record(jobs.new(root)[1], t(f"广播 {when}", f"Broadcast {when}"), li.direction, li.target)
+                    jobs.keep_terms(room.record.folder, glossaries.pairs(terms or [], li.direction, li.target))   # for jobs.again
             except Exception:
                 room.li = None
                 try:

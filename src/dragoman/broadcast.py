@@ -13,7 +13,7 @@ room's audio and serves a web page on the local network where anyone can listen 
                                       listening, the level of the source. This machine only.
     ws://127.0.0.1:port/host          what it connects to: the text events, and four times a second
         server -> client  text: {"kind": "stats", "listeners": {channel: n}, "source", "in", "out",
-                          "queued", "dropped", "loading", "fault", "error"}, and {"kind": "access", ...}
+                          "queued", "dropped", "loading", "fault", "error", "slow"}, and {"kind": "access", ...}
                           (address, QR code, every setting and its choices) at the start and on a change
         client -> server  text: {"set": "direction"|"voices"|"glossary"|"device"|"key"|"stage", "value": ...}
                           (see command()). Listeners are told with {"kind": "heading", "direction",
@@ -98,6 +98,8 @@ class Listener:
         self.wake.clear()
         return out
 
+
+OVER = 4000    # the close code a listener gets when the host ends the broadcast (listen.html reads it)
 
 class Hub:
     """Fans audio frames and text events out to the listeners. Not thread-safe: call it from
@@ -397,6 +399,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
             return f"http://127.0.0.1:{port}/?{'key=' + quote(st.key) + '&' if st.key else ''}stage"
 
         def on_text(ev):
+            if ev.get("kind") == "pace":   # the voice behind or caught up: not text for the listeners
+                return
             if rec:
                 rec.text(ev)
             loop.call_soon_threadsafe(hub.text, ev)
@@ -583,7 +587,7 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
                         "kind": "stats", "listeners": hub.census(), "rtc": seats.connected() if seats else 0, "source": source, "in": level_in.take(),
                         "out": level_out.take(), "queued": round(li.backlog(), 1) if li else 0.0,
                         "dropped": sum(l.dropped for l in hub.listeners), "loading": st.loading, "fault": st.fault,
-                        "error": li and li.error and str(li.error),
+                        "error": li and li.error and str(li.error), "slow": bool(li and li.slow),
                     }, ensure_ascii=False))
                     await asyncio.sleep(0.25)
 
@@ -706,6 +710,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
             finally:
                 for task in tasks:
                     task.cancel()
+                # the listeners are told it is over, so their pages stop trying to come back
+                await asyncio.gather(*(ws.close(OVER, "the broadcast is over") for ws in list(sockets.values())), return_exceptions=True)
                 if seats:
                     await seats.close()
                 if st.mic is not None:

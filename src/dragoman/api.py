@@ -18,6 +18,8 @@ Everything model-related comes from profiles.profile("live", direction); `profil
 of the keys to change (`{"holdback": 2}`), laid over it.
 cancel() drops everything not heard yet (queued audio, units being synthesized, the sentence in
 progress); switch(direction) changes the languages without reloading the TTS or the translator.
+When the voice starts taking long over each unit (something else is on the GPU) on_text gets
+{"kind": "pace", "slow": True}, and False when it has caught up (pace.py); `slow` says which.
 If the recognizer process dies, on_text gets {"kind": "error", "text": ...}, `error` is set and
 feed() raises it.
 
@@ -42,6 +44,7 @@ from dragoman.langs import pair
 from dragoman.mixer import Mixer
 from dragoman.mt_client import MtClient
 from dragoman.profiles import profile as _profile
+from dragoman.pace import Pace
 from dragoman.tempo import tempo_for
 from dragoman.tts_worker import InProcessTTS, TtsProcess
 
@@ -70,6 +73,7 @@ class LiveInterpreter:
         self._cancel = threading.Event()
         self._switching = threading.Event()
         self._tts, self._seq = None, 0
+        self._pace = Pace()
         self._play_lock = threading.Lock()   # cancel() against audio of a cancelled unit that is already on its way
         self._dropped = 0                    # units numbered up to this are not played
         self._aec = self._played = None
@@ -159,7 +163,11 @@ class LiveInterpreter:
         tts_kw = dict(clone_audio=self.clone[0], clone_text=self.clone[1], temperature=cfg["tts_temperature"],
                       rep_penalty=cfg["tts_rep_penalty"], context_chain=cfg["tts_context_chain"],
                       ref_max_tempo=cfg["tts_ref_max_tempo"], trim_head=cfg["tts_trim_head"])
+        if cfg["tts_process"] and cfg["tts_join"] > 1:
+            tts_kw["join"] = cfg["tts_join"]
         self._tts = (TtsProcess if cfg["tts_process"] else InProcessTTS)(cfg["tts_model"], **tts_kw)
+        if cfg["tts_process"]:   # a unit that failed or made no sound is not waited for
+            self._tts.on_done = lambda seq: self._paced(self._pace.forget(seq))
         if self.voices:
             from dragoman.voices import VoiceCaster
             self._caster = VoiceCaster(self.target, self.voices)
@@ -187,14 +195,23 @@ class LiveInterpreter:
     def _drop(self):
         with self._play_lock:
             self._dropped = self._seq
+            turned = self._pace.forget(self._dropped)
             dropped = self.mixer.clear_interp()
         self._tts.cancel(self._dropped)
+        self._paced(turned)
         return dropped
 
     def _play(self, seq, pcm):
+        turned = None
         with self._play_lock:
             if seq > self._dropped:
                 self.mixer.add_interp(pcm)
+                turned = self._pace.sounded(seq, time.perf_counter())
+        self._paced(turned)
+
+    def _paced(self, turned):
+        if turned is not None:   # the voice has fallen behind, or caught up: for whoever runs the session, not text
+            self.on_text({"kind": "pace", "slow": turned})
 
     def _apply_cancel(self):
         if self._cancel.is_set():
@@ -238,6 +255,10 @@ class LiveInterpreter:
     def backlog(self):
         return self.mixer.backlog()
 
+    @property
+    def slow(self):
+        return self._pace.slow
+
     # ---- internals ----
     def _say(self, units):
         if self._apply_cancel():
@@ -247,6 +268,7 @@ class LiveInterpreter:
             voice = self._caster.voice() if self._caster else self._fixed_voice
             self.on_text({"kind": "interp", "text": u.text, "src": u.src_start,
                           "voice": os.path.basename(voice[0]) if voice else None})
+            self._pace.asked(self._seq, time.perf_counter())
             self._tts.synth(self._seq, self.target, u.text, lambda seq, pcm, _f: self._play(seq, pcm),
                             tempo_for(self.mixer.backlog(), self.cfg["tts_max_tempo"]), voice)
 
@@ -259,6 +281,7 @@ class LiveInterpreter:
         src_seen = (base, time.perf_counter())
         done = False
         while not done and not quit.is_set():
+            self._paced(self._pace.late(time.perf_counter()))   # a unit with no sound for seconds, or a talk that has stopped
             try:
                 batch = [asr_out.get(timeout=0.2)]
             except queue.Empty:

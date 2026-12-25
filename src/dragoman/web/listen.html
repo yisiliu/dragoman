@@ -170,14 +170,14 @@ const T = ZH ? {
   title: "同声传译", interp: "译文", source: "原文", start: "开始收听", chInterp: "听译音", chSource: "听原声",
   chNone: "只看字幕", hint: "请戴耳机。", lock: " 锁屏后声音可能中断，收听时请保持屏幕常亮。",
   idle: "未连接", connecting: "连接中…", down: "已断开，正在重连…", denied: "口令不对：请用主持人给的完整网址打开",
-  stopped: "同传已停止", notYet: "主持人还没开始", waiting: "等讲者开口。", size: "字号", latest: "回到最新 ↓", resume: "点这里恢复声音",
+  stopped: "同传已停止", over: "广播结束了", notYet: "主持人还没开始", waiting: "等讲者开口。", size: "字号", latest: "回到最新 ↓", resume: "点这里恢复声音",
   both: "显示原文", smaller: "字小一号", bigger: "字大一号", full: "全屏",
 } : {
   title: "Live interpretation", interp: "Interpretation", source: "Original", start: "Start listening",
   chInterp: "Interpretation", chSource: "Original", chNone: "Text only",
   hint: "Use headphones.", lock: " Sound may stop when the screen locks: keep it on while listening.",
   idle: "Not connected", connecting: "Connecting…", down: "Disconnected, reconnecting…",
-  denied: "Wrong key: open the full address the host gave you", stopped: "The interpretation has stopped", notYet: "The host has not started yet",
+  denied: "Wrong key: open the full address the host gave you", stopped: "The interpretation has stopped", over: "The broadcast has ended", notYet: "The host has not started yet",
   waiting: "Waiting for the speaker.", size: "Text size", latest: "Latest ↓", resume: "Tap to resume sound",
   both: "Show the original", smaller: "Smaller text", bigger: "Larger text", full: "Full screen",
 };
@@ -368,6 +368,10 @@ function connect() {
   };
   ws.onclose = (e) => {
     if (e.code === 1008) return setStatus(T.denied, "down");   // refused: retrying would not help
+    if (e.code === 4000) {   // the host ended it (room.OVER): nothing to come back to, and nothing is being spoken any more
+      for (const el of document.querySelectorAll(".now")) el.classList.remove("now");
+      return setStatus(T.over);
+    }
     setStatus(T.down, "down");
     setTimeout(connect, retry);
     retry = Math.min(retry * 2, 8000);

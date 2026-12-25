@@ -200,3 +200,64 @@ class ExportCommandTest(unittest.TestCase):
         self.assertEqual(jobs.volumes(json.dumps({"source": "loud"})), (0.2, 1.0))
         self.assertEqual(jobs.volumes(json.dumps({"source": -1, "interp": float("nan")}).replace("NaN", "null")), (0.2, 1.0))
         self.assertEqual(jobs.volumes("[]"), (0.2, 1.0))
+
+
+class AgainTest(Base):
+    """A broadcast's record worked over once more as a file: the whole sound heard before translating."""
+
+    def cast(self, name=A, meta=True, sound=b"m4a" * 5, terms=None):
+        folder = os.path.join(self.root, name)
+        os.makedirs(folder)
+        with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as f:
+            json.dump(dict(name="广播 12-25 10:00", direction="zh", target="en", kind="cast", created=5), f)
+        if sound is not None:
+            with open(os.path.join(folder, "source.m4a"), "wb") as f:
+                f.write(sound)
+        if meta:
+            with open(os.path.join(folder, "meta.json"), "w") as f:
+                json.dump(dict(source_duration=60, finished=9), f)
+        if terms:
+            jobs.keep_terms(folder, terms)
+        return folder
+
+    def test_its_original_sound_becomes_a_new_job_with_the_glossary_it_had(self):
+        self.cast(terms=[("活字", "movable type")])
+        job, head = jobs.again(self.root, A, " · second pass")
+        folder = os.path.join(self.root, job)
+        self.assertNotEqual(job, A)
+        self.assertEqual(head, dict(name="广播 12-25 10:00 · second pass", size=15, direction="zh"))
+        with open(os.path.join(folder, "source"), "rb") as f:
+            self.assertEqual(f.read(), b"m4a" * 5)
+        self.assertEqual(jobs.terms(folder), [("活字", "movable type")])
+        listed = {j["id"]: (j["state"], j["kind"]) for j in jobs.scan(self.root)}
+        self.assertEqual(listed, {A: ("done", "cast"), job: ("interrupted", "file")})   # a job like any other: it can be retried
+        self.assertTrue(os.path.exists(os.path.join(self.root, A, "source.m4a")))
+
+    def test_only_a_finished_broadcast_that_still_has_its_sound(self):
+        self.job(B, dict(name="a.mp4", size=10, direction="en"), meta={})   # a file: the person has the original
+        self.cast(C, meta=False)
+        self.cast("f" * 32, sound=None)
+        for job in (B, C, "f" * 32, "0" * 32, "../" + A, None):
+            self.assertIsNone(jobs.again(self.root, job, "x"), job)
+        self.assertEqual(len(os.listdir(self.root)), 3)
+
+    def test_not_a_broadcast_into_a_third_language(self):
+        folder = self.cast()
+        with open(os.path.join(folder, "job.json"), "w") as f:
+            json.dump(dict(name="x", direction="en", target="es", kind="cast"), f)
+        self.assertIsNone(jobs.again(self.root, A, "x"))
+
+    def test_into_a_folder_the_caller_made(self):
+        self.cast()
+        into = jobs.new(self.root)
+        self.assertEqual(jobs.again(self.root, A, "x", into=into)[0], into[0])
+        self.assertTrue(os.path.exists(os.path.join(into[1], "job.json")))
+
+    def test_not_without_room_for_it(self):
+        self.cast()
+        self.assertIsNone(jobs.again(self.root, A, "x", free=jobs.MARGIN))
+        self.assertEqual(os.listdir(self.root), [A])
+
+    def test_the_verb(self):
+        self.assertEqual(jobs.file_command(json.dumps({"do": "file-again", "id": A})), ("file-again", A))
+        self.assertIsNone(jobs.file_command(json.dumps({"do": "file-again", "id": "../x"})))

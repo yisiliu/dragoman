@@ -55,6 +55,10 @@ def main():
     t0 = next(e["t"] for e in log if e["event"] == "feed_start")
     starts = {e["seq"]: e["t"] - t0 for e in log if e["event"] == "play_start"}
     texts = {e["seq"]: e for e in log if e["event"] == "mt_done"}
+    for j in (e for e in log if e["event"] == "joined"):   # one piece of sound for several units: under the first, with all their words
+        inside = [texts[s] for s in range(j["first"], j["seq"] + 1) if s in texts]
+        texts[j["first"]] = dict(inside[0], text=("" if "\u4e00" <= inside[0]["text"][:1] <= "\u9fff" else " ").join(x["text"] for x in inside), src_end=inside[-1]["src_end"])
+        segments[j["first"]] = segments.pop(j["seq"])
     left = resample_poly(src, 3, 2).astype(np.float32)
     end = max((starts[s] + sum(len(c) for c in segments[s]) / out_sr for s in starts), default=0)
     right = np.zeros(int(max(len(left) / out_sr, end) * out_sr) + out_sr, dtype=np.float32)

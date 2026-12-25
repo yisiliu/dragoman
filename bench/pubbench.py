@@ -2,6 +2,16 @@
 
   prep  --stem en_acldev [--gap 0.8]   all 468 dev sentences as one stream (bench-data/acl6060/dev.parquet)
   prep  --stem en_aclfull --full       the five unsegmented recordings, as the IWSLT 2025 track fed them
+  goldtrace --stem S --asr A          the recorded trace bench-data/S.A.trace.jsonl with the recogniser's own sentence
+                                       marks taken out and a full stop after the last word of every REFERENCE sentence
+                                       (shown once the next word has begun) -> S.A-goldcut.trace.jsonl: what a perfect
+                                       sentence segmenter over the same recognised words would give the policy
+  goldtrace --stem S --asr A --model   the same with marks a running system could make -> S.A-modelcut.trace.jsonl: the
+                                       recogniser's own, and one wherever the next word is capitalised and the
+                                       translation model, continuing the sentence so far, gives a full stop >= 0.1
+  filemode --stem S                    the same stream through what `dragoman file` and the page's file jobs do before
+                                       they synthesize (offline.transcribe, translate_all) -> runs/S.filemode.events.json,
+                                       for `cut --run S.filemode`. Its times are when each sentence ENDED: no latency here
   cut   --stem S --run R               the emitted stream of bench-data/runs/R.events.json cut at the REFERENCE
                                        sentences; prints character-level LAAL per segment (non-computation-aware,
                                        computation-aware, spoken) and writes bench-data/pub/R.{hyp,ref,src}.txt
@@ -76,6 +86,93 @@ def prep_full(stem, gap_s=2.0):
     print(f"{stem}: {len(manifest)} sentences, {t0 / 60:.1f} min of unsegmented recordings")
 
 
+SELF = ("I", "I'm", "I'll", "I've", "I'd")
+
+
+def model_stops(words, url, least=0.1):
+    """Word counts after which a running system would put a full stop: see the module's docstring."""
+    import re
+    from dragoman.mt_client import MtClient
+    mt, stops, since = MtClient(url + "/v1/chat/completions", style="hymt"), set(), 0
+    for i, w in enumerate(words[:-1]):
+        if re.search(r"[.?!]$", w) or (words[i + 1][:1].isupper() and words[i + 1] not in SELF
+                                       and mt.stop_prob(" ".join(words[since:i + 1])) >= least):
+            stops.add(i + 1)
+            since = i + 1
+    return stops | {len(words)}
+
+
+def goldtrace(stem, asr, model=None):
+    import difflib
+    import re
+    manifest = json.load(open(f"{DATA}/{stem}.json"))
+    trace = [json.loads(l) for l in open(f"{DATA}/{stem}.{asr}.trace.jsonl")]
+    norm = lambda w: re.sub(r"[^\w']", "", w).lower()
+    heard = [norm(w) for e in trace if e[0] == "final" for w in e[2].split()]
+    gold, ends = [], []
+    for u in manifest:
+        gold += [norm(w) for w in u["src_raw"].split()]
+        ends.append(len(gold))
+    blocks = difflib.SequenceMatcher(None, gold, heard, autojunk=False).get_matching_blocks()
+
+    def across(g):   # how many recognised words the first g reference words are
+        last = blocks[0]
+        for b in blocks:
+            if b.a >= g:
+                if last.a + last.size >= g:
+                    return last.b + g - last.a
+                ga, ha = last.a + last.size, last.b + last.size   # between two matches: the gap in proportion
+                return max(0, ha + round((g - ga) * (b.b - ha) / max(1, b.a - ga)))
+            last = b
+        return len(heard)
+
+    gold = {across(g) for g in ends}
+    stops = model_stops([w for e in trace if e[0] == "final" for w in e[2].split()], model) if model else gold
+    name = f"{stem}.{asr}-{'modelcut' if model else 'goldcut'}"
+    before, moved = 0, 0
+    with open(f"{DATA}/{name}.trace.jsonl", "w") as f:
+        for e in trace:
+            if e[0] in ("partial", "final"):
+                words = [re.sub(r"[.?!]+$", "", w) for w in e[2].split()]
+                sure = len(words) if e[0] == "final" else len(words) - 1   # a partial's last word may be half a word
+                for i in range(len(words)):
+                    if before + i in stops and words[i]:
+                        words[i] = words[i][0].upper() + words[i][1:]
+                    if before + i + 1 in stops and i < sure:
+                        words[i] += "."
+                e = [e[0], e[1], " ".join(words)] + e[3:]
+                if e[0] == "final":
+                    before += len(words)
+                    moved += 1
+            f.write(json.dumps(e, ensure_ascii=False) + "\n")
+    print(f"{name}: {len(stops)} full stops ({len(stops & gold)} of the {len(gold)} reference sentence ends) "
+          f"over {len(heard)} recognised words in {moved} utterances")
+
+
+def filemode(stem):
+    import soundfile as sf
+    from dragoman import mt_server, offline
+    from dragoman.langs import pair
+    from dragoman.mt_client import MtClient
+    from dragoman.profiles import profile
+    lp = pair("en")
+    p = profile("offline", lp)
+    x, _ = sf.read(f"{DATA}/{stem}.wav", dtype="float32")
+    kept = f"{DATA}/runs/{stem}.filemode.sentences.json"   # an hour of listening is not done twice
+    if os.path.exists(kept):
+        sentences = [tuple(s) for s in json.load(open(kept))]
+    else:
+        sentences = offline.transcribe(x, lp.source, p["asr_dir"], progress=lambda *a: None)
+        json.dump(sentences, open(kept, "w"), ensure_ascii=False)
+    mt_server.ensure()
+    mt = MtClient(f"http://127.0.0.1:{p['mt_port']}/v1/chat/completions", style=p["mt_style"])
+    said = offline.translate_all(sentences, lambda history, text: offline.pick_one_alternative(
+        mt.translate_prefix(lp, history, "", text, "", True)))
+    json.dump(dict(emitted=[[s[1], s[0], t] for s, t in zip(sentences, said)], units=[], source=[s[2] for s in sentences]),
+              open(f"{DATA}/runs/{stem}.filemode.events.json", "w"), ensure_ascii=False)
+    print(f"{stem}.filemode: {len(sentences)} sentences")
+
+
 def cut(stem, run):
     from latency import laal
     from reseg import regroup
@@ -123,15 +220,21 @@ def score(runs):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["prep", "cut", "score"])
+    ap.add_argument("cmd", choices=["prep", "goldtrace", "filemode", "cut", "score"])
     ap.add_argument("runs", nargs="*")
     ap.add_argument("--stem")
     ap.add_argument("--run")
+    ap.add_argument("--asr")
+    ap.add_argument("--model", nargs="?", const="http://127.0.0.1:8090", help="goldtrace: marks from this translation server instead of the reference")
     ap.add_argument("--gap", type=float, default=0.8)
     ap.add_argument("--full", action="store_true", help="prep: the unsegmented recordings instead of the sentence clips")
     args = ap.parse_args()
     if args.cmd == "prep":
         prep_full(args.stem) if args.full else prep(args.stem, args.gap)
+    elif args.cmd == "goldtrace":
+        goldtrace(args.stem, args.asr, args.model)
+    elif args.cmd == "filemode":
+        filemode(args.stem)
     elif args.cmd == "cut":
         cut(args.stem, args.run)
     else:

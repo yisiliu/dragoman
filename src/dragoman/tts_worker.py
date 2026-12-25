@@ -6,6 +6,7 @@ first chunk 0.24s, back-to-back segments fine) - so this module imports mlx lazi
 and TtsProcess lets the controller hand off text and keep going while audio is made.
 """
 import multiprocessing as mp
+import queue
 import threading
 
 import numpy as np
@@ -221,8 +222,26 @@ class _Cancelled(Exception):
     pass
 
 
-def _serve(in_q, out_q, model_path, tts_kwargs, cancelled=None):
-    """`cancelled` is a shared integer: units numbered up to it are not wanted any more."""
+def fold(first, more, most):
+    """Units that were already waiting when the voice turned to `first` are said in one go: each
+    start costs the voice about half a second (1.4-1.8 s when something else is on the GPU), and
+    a voice that is behind pays it for every unit. Items are (seq, lang, text, tempo, voice);
+    `more` is what waits behind `first`, in order, and may end in None (stop).
+    -> (the item to make: the last number, the latest tempo, the texts joined; the numbers
+    folded into it, which get no sound of their own; what is left waiting)."""
+    seq, lang, text, tempo, voice = first
+    folded, n = [], 0
+    while n < len(more) and n + 1 < most and more[n] is not None and more[n][1] == lang and more[n][4] == voice:
+        folded.append(seq)
+        seq, _, add, tempo, _ = more[n]
+        text += ("" if lang == "zh" else " ") + add
+        n += 1
+    return (seq, lang, text, tempo, voice), folded, list(more[n:])
+
+
+def _serve(in_q, out_q, model_path, tts_kwargs, cancelled=None, join=1):
+    """`cancelled` is a shared integer: units numbered up to it are not wanted any more.
+    `join` > 1: up to that many units that are waiting are made as one (fold)."""
     def gone(seq):
         return cancelled is not None and seq <= cancelled.value
 
@@ -232,10 +251,22 @@ def _serve(in_q, out_q, model_path, tts_kwargs, cancelled=None):
         out_q.put(("failed", repr(e)))
         return
     out_q.put(("ready", tts.sr))
+    waiting = []   # taken off the queue to look at, not made yet
     while True:
-        item = in_q.get()
+        item = waiting.pop(0) if waiting else in_q.get()
         if item is None:
             break
+        folded = []
+        if join > 1:
+            while True:
+                try:
+                    waiting.append(in_q.get_nowait())
+                except queue.Empty:
+                    break
+            if not gone(item[0]):   # looked at after the queue: a unit cancelled meanwhile is not carried into the next
+                item, folded, waiting = fold(item, waiting, join)
+                if folded:
+                    out_q.put(("joined", item[0], folded[0]))
         seq, lang, text, tempo, voice = item
 
         def send(s, pcm, first):
@@ -250,7 +281,8 @@ def _serve(in_q, out_q, model_path, tts_kwargs, cancelled=None):
             pass
         except Exception as e:  # keep serving: one bad segment must not silence the rest
             out_q.put(("error", seq, repr(e)))
-        out_q.put(("done", seq))
+        for s in folded + [seq]:
+            out_q.put(("done", s))
 
 
 def await_ready(out_q, proc, timeout=180.0, poll=0.5):
@@ -277,11 +309,13 @@ class TtsProcess:
     """Same synth() surface as InProcessTTS, but asynchronous: on_chunk fires from a
     reader thread as audio arrives; drain() blocks until everything submitted is done."""
 
-    def __init__(self, model_path, **tts_kwargs):
+    on_done = None   # set by the owner: called with a unit's number when the voice is through with it, sound or none
+
+    def __init__(self, model_path, join=1, **tts_kwargs):
         ctx = mp.get_context("spawn")
         self._in, self._out = ctx.Queue(), ctx.Queue()
         self._cancelled = ctx.Value("q", 0)
-        self._proc = ctx.Process(target=_serve, args=(self._in, self._out, model_path, tts_kwargs, self._cancelled),
+        self._proc = ctx.Process(target=_serve, args=(self._in, self._out, model_path, tts_kwargs, self._cancelled, join),
                                  daemon=True)
         self._proc.start()
         try:
@@ -290,6 +324,7 @@ class TtsProcess:
             self._proc.terminate()
             raise
         self._callbacks = {}
+        self.joined = {}      # a piece's number -> the first unit said in it (bench: whose wait the piece's first sound ends)
         self._idle = threading.Event()
         self._idle.set()
         threading.Thread(target=self._read, daemon=True).start()
@@ -316,7 +351,11 @@ class TtsProcess:
                 self._callbacks[seq](seq, pcm, first)
         elif ev[0] == "error":
             print(f"[tts] seq{ev[1]} failed: {ev[2]}", flush=True)
+        elif ev[0] == "joined":
+            self.joined[ev[1]] = ev[2]
         elif ev[0] == "done":
+            if self.on_done:
+                self.on_done(ev[1])
             del self._callbacks[ev[1]]
             if not self._callbacks:
                 self._idle.set()

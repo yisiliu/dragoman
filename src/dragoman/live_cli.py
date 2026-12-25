@@ -39,6 +39,11 @@ def run(args):
     def on_text(ev):
         if rec:
             rec.text(ev)
+        if ev["kind"] == "pace":
+            if ev["slow"]:
+                print(t(">>> 配音跟不上了：这台电脑的显卡被别的程序占着，译音会慢几秒。",
+                        ">>> the voice is falling behind: something else is using this computer's GPU, and the interpretation will trail by seconds."), flush=True)
+            return
         if args.quiet and ev["kind"] != "error":
             return
         print(f"    [{tags[ev['kind']]}] {ev['text']}", flush=True)

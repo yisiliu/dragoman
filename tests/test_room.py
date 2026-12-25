@@ -134,6 +134,15 @@ class DoorTest(unittest.IsolatedAsyncioTestCase):
                 async with websockets.connect(url, origin=origin):
                     pass
 
+    async def test_a_listener_is_told_the_broadcast_is_over_not_just_cut_off(self):
+        ws = await websockets.connect(f"ws://{self.at}/listen?key=secret", origin=f"http://{self.at}")
+        await ws.recv()
+        await self.room.close()
+        with self.assertRaises(websockets.ConnectionClosed) as how:
+            while True:
+                await asyncio.wait_for(ws.recv(), 5)
+        self.assertEqual(how.exception.rcvd.code, room.OVER)   # its page says so and stops trying to come back
+
     async def test_closed_means_the_door_is_gone_and_the_interpreter_dropped(self):
         ws = await websockets.connect(f"ws://{self.at}/listen?key=secret", origin=f"http://{self.at}")
         await ws.recv()

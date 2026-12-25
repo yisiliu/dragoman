@@ -6,6 +6,7 @@
 <title>Dragoman</title>
 <style>
 :root {
+  color-scheme: light dark;
   --paper: oklch(96.5% 0.012 85);
   --paper-2: oklch(93% 0.016 85);
   --rule: oklch(82% 0.02 80);
@@ -14,10 +15,15 @@
   --ink-3: oklch(63% 0.02 70);
   --seal: oklch(56% 0.19 33);
   --seal-soft: oklch(56% 0.19 33 / 0.16);
+  --seal-ink: oklch(34% 0.12 33);
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", serif;
   --sans: "Avenir Next", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
   --pad: clamp(1.25rem, 4vw, 3.5rem);
 }
+@media (prefers-color-scheme: dark) { :root {   /* the same ground and ink as listen.html and host.html in the dark */
+  --paper: oklch(19% 0.012 70); --paper-2: oklch(24% 0.014 70); --rule: oklch(34% 0.015 70);
+  --ink: oklch(91% 0.015 85); --ink-2: oklch(72% 0.015 80); --ink-3: oklch(54% 0.015 75);
+  --seal: oklch(70% 0.16 38); --seal-soft: oklch(70% 0.16 38 / 0.2); --seal-ink: oklch(86% 0.08 45); } }
 * { box-sizing: border-box; }
 html { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: clamp(16px, 0.55vw + 13px, 19px); }
 body { margin: 0 auto; padding: var(--pad); max-width: 78rem; min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; gap: clamp(1.5rem, 4vh, 3rem); }
@@ -36,6 +42,9 @@ header .status[data-on="live"]::before { background: var(--seal); animation: pul
 
 h1 { font-weight: 400; font-size: clamp(2rem, 5vw, 3.6rem); line-height: 1.05; letter-spacing: -0.01em; margin: 0 0 1.2rem; max-width: 16em; }
 h1 em { font-style: italic; color: var(--seal); }
+/* Chinese has no italic: a slanted Song face is the browser's fake. Emphasis in running text is the dot under the character */
+:lang(zh) em, :lang(zh) .columns .empty, :lang(zh) .gname::placeholder, :lang(zh) .grows input::placeholder { font-style: normal; }
+:lang(zh) p em { text-emphasis: dot; text-emphasis-position: under right; }
 .lede { color: var(--ink-2); max-width: 34em; line-height: 1.6; margin: 0 0 1.8rem; }
 .act { font-family: var(--sans); font-weight: 600; font-size: 0.9rem; letter-spacing: 0.04em; padding: 0.85rem 1.6rem; background: var(--ink); color: var(--paper); transition: background 0.2s ease-out; }
 .act:hover:not(:disabled) { background: var(--seal); }
@@ -50,7 +59,8 @@ h1 em { font-style: italic; color: var(--seal); }
 .reason { font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); border-left: 2px solid var(--rule); padding-left: 0.9rem; max-width: 44em; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .desk { display: flex; flex-wrap: wrap; align-items: center; gap: 1.2rem 2.4rem; margin-bottom: clamp(1.5rem, 4vh, 2.6rem); }
-.pair { display: flex; gap: 1.6rem; }
+.pair { display: flex; flex-wrap: wrap; gap: 0.6rem 1.6rem; }
+.pair button { white-space: nowrap; }
 .pair button { font-size: clamp(1.5rem, 3.4vw, 2.3rem); color: var(--ink-3); border-bottom: 2px solid transparent; padding-bottom: 0.15rem; transition: color 0.2s ease-out; }
 .pair button[aria-pressed="true"] { color: var(--ink); border-color: var(--seal); }
 .pair button:disabled { cursor: default; opacity: 0.55; }
@@ -96,19 +106,39 @@ h1 em { font-style: italic; color: var(--seal); }
 .stages li[data-on="done"] { color: var(--ink-2); }
 .said { color: var(--ink-2); font-style: italic; max-width: 44em; min-height: 1.6em; line-height: 1.6; }
 h1.name { overflow-wrap: anywhere; font-size: clamp(1.5rem, 3.4vw, 2.3rem); max-width: none; }
-.player video { width: 100%; max-height: 52vh; background: var(--ink); display: block; margin-bottom: 0.8rem; }
-.player audio { width: 100%; display: block; }
+.player video { width: 100%; max-height: 52vh; background: oklch(15% 0.012 70); display: block; margin-bottom: 0.8rem; }   /* dark beside the picture in either scheme: --ink is light in the dark one */
+.transport { margin-bottom: 0.8rem; display: flex; align-items: center; gap: 1.1rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); }
+.transport .act { padding: 0.55rem 0; min-width: 5.2em; font-size: 0.85rem; }
+.transport input { flex: 1; min-width: 0; accent-color: var(--ink); }
+.transport select { font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.15rem 0.2rem; }
+.transport .quiet { margin-left: 0; }
+.player video { cursor: pointer; }
+@media (max-width: 40rem) { .transport { flex-wrap: wrap; } .transport input { order: 9; flex-basis: 100%; } .transport .time { margin-right: auto; } }   /* a narrow screen: the line gets a row to itself */
+.transport .time { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .mix { display: flex; align-items: center; gap: 1rem; font-family: var(--sans); font-size: 0.8rem; color: var(--ink-2); margin: 1rem 0 1.2rem; max-width: 30rem; }
 .mix input { flex: 1; accent-color: var(--seal); }
+.how { font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); max-width: 44em; margin: -0.8rem 0 1.8rem; }
+#reason-more, #fail-more { margin-top: 1.2rem; }
+header .status { white-space: nowrap; }
+.how summary { cursor: pointer; color: var(--ink-2); }
+.how .reason { margin: 0.7rem 0 0; }
+.how ul { margin: 0.7rem 0 0; padding-left: 1.2em; line-height: 1.7; }
 .takeaway { font-family: var(--sans); font-size: 0.85rem; margin: 0 0 1.6rem; display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; align-items: baseline; }
 .takeaway a { color: var(--ink); border-bottom: 1px solid var(--rule); text-decoration: none; padding-bottom: 0.1rem; }
 .takeaway a:hover { color: var(--seal); border-color: var(--seal); }
 .takeaway .quiet { margin-left: 0; }
+.namerow { display: flex; align-items: baseline; justify-content: space-between; gap: 1.4rem; }   /* the way out sits by the name, apart from what is taken away */
+.namerow h1 { min-width: 0; overflow-wrap: anywhere; }
+.namerow .quiet { margin-left: 0; white-space: nowrap; }
 .columns p[data-i] { cursor: pointer; transition: color 0.15s ease-out; }
 .columns p.now { color: var(--seal); }
 .terms { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 1rem; font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: -0.4rem 0 1.4rem; }
 .terms .mic { margin: 0; }
 .terms .quiet { margin-left: 0; }
+/* a line of its own under the terms, kept free while a session runs: the notice comes and goes without moving what is being read */
+.terms #pace { flex-basis: 100%; color: var(--ink); }
+.terms.live { min-height: 4em; align-content: flex-start; }
+@media (max-width: 40rem) { .terms.live { min-height: 5.6em; } }   /* the notice takes two lines there */
 .drop .terms { margin: 1.4rem 0 0; }
 .gname { font-family: var(--serif); font-size: clamp(1.5rem, 3.4vw, 2.3rem); color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0 0 0.2rem; width: min(100%, 24em); margin: 0 0 1.6rem; display: block; }
 .gname:focus, .grows input:focus { outline: none; border-color: var(--seal); }
@@ -178,7 +208,8 @@ footer #lang { float: right; }
 
   <section id="v-failed" hidden>
     <h1 id="failed-title"></h1>
-    <p class="reason" id="reason"></p>
+    <p class="lede" id="failed-say"></p>
+    <details class="how" id="reason-more"><summary data-t="more"></summary><p class="reason" id="reason"></p></details>
     <p style="margin-top:1.8rem"><button class="act" id="retry" data-t="retry"></button><button class="quiet" id="copy" data-t="copy"></button></p>
   </section>
 
@@ -237,17 +268,17 @@ footer #lang { float: right; }
     <div id="f-failed" hidden>
       <h1 data-t="fFailedTitle"></h1>
       <p class="lede" id="fail-why"></p>
-      <p class="reason" id="fail-detail" hidden></p>
+      <details class="how" id="fail-more" hidden><summary data-t="more"></summary><p class="reason" id="fail-detail"></p></details>
       <p style="margin-top:1.8rem"><button class="act" id="fail-retry" data-t="retry"></button><button class="quiet" id="fail-other" data-t="fAnother"></button><button class="quiet" id="fail-copy" data-t="copy"></button></p>
     </div>
 
     <div id="f-done" hidden>
-      <h1 class="name" id="done-name"></h1>
+      <div class="namerow"><h1 class="name" id="done-name"></h1><button class="quiet" id="done-other" data-t="fAnother"></button></div>
       <div class="player" id="player"></div>
       <p class="notice" id="done-note" hidden></p>
       <label class="mix"><span data-t="mixSource"></span><input type="range" id="mix" min="0" max="1" step="0.05" value="0.8"><span data-t="mixInterp"></span></label>
       <p class="notice" id="export-note" hidden style="margin-bottom:0.8rem"><span id="export-text"></span> <button class="quiet" id="export-reveal" data-t="exportReveal" hidden></button></p>
-      <p class="takeaway"><a id="dl-audio" data-t="dlAudio"></a><a id="dl-orig" data-t="dlOrig" hidden></a><a id="dl-src"></a><a id="dl-tgt"></a><a id="dl-text" data-t="dlText"></a><button class="quiet" id="dl-video" data-t="dlVideo" hidden></button><button class="quiet" id="done-other" data-t="fAnother"></button></p>
+      <p class="takeaway"><a id="dl-audio" data-t="dlAudio"></a><a id="dl-orig" data-t="dlOrig" hidden></a><a id="dl-src"></a><a id="dl-tgt"></a><a id="dl-text" data-t="dlText"></a><button class="quiet" id="dl-video" data-t="dlVideo" hidden></button><button class="quiet" id="dl-again" data-t="dlAgain" hidden></button></p>
       <div class="columns">
         <div><span class="label" data-t="heard"></span><div class="text" id="f-src"></div></div>
         <div><span class="label" data-t="spoken"></span><div class="text" id="f-tgt"></div></div>
@@ -258,6 +289,7 @@ footer #lang { float: right; }
   <section id="v-terms" hidden>
     <h1 data-t="gTitle"></h1>
     <p class="lede" data-t="gBody"></p>
+    <details class="how"><summary data-t="gHow"></summary><ul id="g-how"></ul></details>
     <input class="gname" id="g-name" maxlength="80" autocomplete="off" spellcheck="false">
     <div class="grows" id="g-rows"></div>
     <p class="figures" id="g-count" style="margin-top:1.2rem"></p>
@@ -301,6 +333,7 @@ footer #lang { float: right; }
         <label class="mic"><span data-t="gLabel"></span><select id="gloss"></select></label>
         <button class="quiet" id="gloss-edit"></button>
         <span id="gloss-note"></span>
+        <span id="pace" role="status" hidden></span>
       </div>
     </div>
     <div class="ask" id="ask" hidden>
@@ -363,6 +396,9 @@ const T = {
   setupTitle: ["先把<em>模型</em>下载下来", "First, download the <em>models</em>"],
   download: ["开始下载", "Download"],
   installingTitle: ["正在下载<em>模型</em>", "Downloading the <em>models</em>"],
+  more: ["原始的出错信息", "The error as it was reported"],
+  failedSay: ["模型没有下载完，多半是网络断了。点“重试”会从断的地方接着下，已经下好的不用重来。", "The models did not finish downloading, most likely because the network dropped. Try again: it goes on from where it stopped, and what is already here is kept."],
+  mtFailedSay: ["翻译的那一部分没能启动。再试一次；还是不行的话，点“复制诊断信息”，发给帮你装 Dragoman 的人。", "The part that translates did not start. Try again; if it still does not, copy the details and send them to whoever set Dragoman up for you."],
   installingBody: ["可以关掉这个页面，下载不会停。断了会自己接着下。", "You can close this page; the download goes on, and resumes if it breaks."],
   failedTitle: ["<em>没装好</em>", "That <em>did not work</em>"],
   mtFailedTitle: ["翻译引擎<em>没有启动</em>", "The translation engine <em>did not start</em>"],
@@ -398,6 +434,8 @@ const T = {
   castEnding: ["广播正在结束…", "The broadcast is ending…"],
   castMicLost: ["麦克风断开了。30 秒内重新接上，广播可以继续。", "The microphone went away. Connect again within 30 seconds and the broadcast goes on."],
   castElsewhere: ["另一个标签页正在广播。", "Another tab is running the broadcast."],
+  paceSlow: ["这台电脑正忙，译音会慢几秒。关掉别的占显卡的程序（视频、别的模型）会好些。", "This computer is busy and the interpretation will trail by seconds. Closing whatever else uses the graphics chip (video, other models) helps."],
+  micSilent: ["麦克风里有一阵没有声音了。如果有人在说话，看看麦克风有没有选对、有没有被静音。", "No sound has come from the microphone for a while. If someone is speaking, check that the right microphone is chosen and not muted."],
   busyRoom: ["正在广播。停止广播后才能开始。", "A broadcast is running. Stop it first."],
   hearLabel: ["原声", "The original"], hearDuck: ["压低", "Quieter"], hearMute: ["不要", "Off"], hearSplit: ["放左耳，译音放右耳", "Left ear, interpretation right"],
   tabHint: ["点“开始”后，在 Chrome 弹出的窗口里选正在开会或放视频的标签页，并让“同时共享标签页音频”开着。",
@@ -407,17 +445,17 @@ const T = {
               "That share has no sound in it. Press Start again, pick a tab, and leave “Also share tab audio” on."],
   tabEnded: ["共享结束了（标签页关了，或点了“停止共享”）。", "The share ended (the tab was closed, or sharing was stopped)."],
   tabNo: ["这个浏览器抓不了标签页的声音。请用 Chrome 或 Edge。", "This browser cannot capture a tab's sound. Use Chrome or Edge."],
-  modeLive: ["实时", "Live"], modeFile: ["文件", "A file"], sFile: ["正在翻译文件", "Interpreting a file"],
+  modeLive: ["麦克风", "Microphone"], modeFile: ["文件", "File"], sFile: ["正在翻译文件", "Interpreting a file"],
   busyLive: ["另一路同传还没结束（另一个标签页？）。", "Another live session has not ended yet (another tab?)."],
   openFailed: ["打不开这个文件的结果。", "That file's result could not be opened."],
   upRead: ["读不了这个文件了（被移走了？）。", "The file can no longer be read (was it moved?)."],
-  busyFile: ["正在翻译一个文件，做完才能开始实时同传。", "A file is being interpreted. Live interpretation can start when it is done."],
+  busyFile: ["正在翻译一个文件，做完才能开始。", "A file is being interpreted. This can start when it is done."],
   fNotReadyTitle: ["翻译文件还<em>缺一样东西</em>", "Files need <em>one more thing</em>"],
   fNotReadyBody: ["这台电脑上没有翻译文件用的模型或组件。重新运行一次安装命令，再打开 Dragoman。",
                   "The model or component that files need is not on this computer. Run the install line again, then open Dragoman."],
   fDropTitle: ["把<em>录音或视频</em>拖到这里", "Drop a <em>recording or a video</em> here"],
   fChoose: ["选一个文件", "Choose a file"],
-  fBusyLive: ["实时同传正在进行。停下来之后才能翻译文件。", "Live interpretation is running. Stop it to interpret a file."],
+  fBusyLive: ["同传正在进行。停下来之后才能翻译文件。", "Interpretation is running. Stop it to interpret a file."],
   fUploadBody: ["正在把文件交给 Dragoman。这时关掉页面等于取消。", "Handing the file to Dragoman. Closing the page now cancels it."],
   fRunBody: ["可以关掉这个页面，它会继续做，电脑也不会睡。花的时间大约和录音一样长。",
              "You can close this page: the work goes on and the computer stays awake. It takes about as long as the recording runs."],
@@ -426,8 +464,12 @@ const T = {
   fCancel: ["取消", "Cancel"], fCancelSure: ["确定取消？已经做的会丢掉", "Cancel for sure? The work so far is lost"],
   fFailedTitle: ["这个文件<em>没做成</em>", "That file <em>did not work</em>"],
   fAnother: ["换一个文件", "Another file"],
+  play: ["播放", "Play"], pause: ["暂停", "Pause"], seek: ["播放位置", "Position"], speed: ["速度", "Speed"], full: ["全屏", "Full screen"],
   mixSource: ["原声", "Original"], mixInterp: ["译音", "Interpretation"],
-  dlAudio: ["下载译音", "Download the interpretation"], dlSrt: ["字幕", "Subtitles"], dlOrig: ["原声", "The original sound"], dlVideo: ["导出视频", "Export the video"], exportReveal: ["在访达中显示", "Show in Finder"],
+  dlAudio: ["下载译音", "Download the interpretation"], dlSrt: ["字幕", "Subtitles"], dlOrig: ["原声", "The original sound"], dlVideo: ["导出视频", "Export the video"], dlAgain: ["再译一遍（不赶时间）", "Interpret it again, unhurried"],
+  againBusy: ["Dragoman 正忙，等它做完再点。", "Dragoman is busy; ask again when it is done."],
+  againFailed: ["没能开始：这份记录不在了，或者磁盘空间不够。", "It could not be started: the record is gone, or the disk is nearly full."],
+  dlAgainWhy: ["广播是边听边译的。这里把它的原声当成一个文件：每句话听完再译，更准；要花和录音差不多长的时间，结果是文件列表里新的一项。", "The broadcast was interpreted as it was spoken. This takes its original sound as a file: each sentence is heard to its end before it is translated, which is more accurate. It takes about as long as the recording, and the result is a new entry in the list."], exportReveal: ["在访达中显示", "Show in Finder"],
   exporting: ["正在导出视频：画面不动，声音换成现在这个音量比例的混音，带两种字幕…", "Exporting the video: the picture as it is, the sound at the balance set here, both subtitles…"],
   exportFailed: ["视频没有导出来", "The video could not be exported"], dlText: ["对照文字稿", "Transcript, both languages"],
   castKeep: ["留一份记录：原声、译音和文字。广播结束后在“文件”里。", "Keep a record: the original, the interpretation and the text. It is under Files when the broadcast ends."],
@@ -448,8 +490,11 @@ const T = {
   eCancelled: ["已取消。", "Cancelled."],
   gLabel: ["术语", "Terms"], gNone: ["不用", "None"], gEdit: ["编辑", "Edit"], gNew: ["新建一本", "New glossary"],
   gTitle: ["这场会的<em>术语</em>", "This meeting's <em>terms</em>"],
-  gBody: ["人名、机构、产品、缩写、行话：最容易听错、也最需要固定译法的词。一行一条，两种语言各怎么说；同一本两个方向都能用。只填一边的，只在那一边是讲者的语言时帮识别。两种语言里写法一样的词（BERT）两边都要填。日常词不要放进来，它们会让识别在没人说的时候也听到。可以从表格里整块粘贴。改动从下一场开始生效。",
-          "Names, organisations, products, acronyms, jargon: the words most often misheard, and the ones whose translation must not vary. One a line, as it is said in each language; one glossary serves both directions. A term with one side only helps recognition when that side is the speaker's language. A word written the same in both (BERT) goes on both sides. Leave everyday words out: they get heard where nobody said them. A block copied from a spreadsheet can be pasted in. Changes apply from the next session."],
+  gBody: ["人名、机构、产品、缩写、行话：最容易听错、也最需要固定译法的词。一行一条，左边英文，右边中文。",
+          "Names, organisations, products, acronyms, jargon: the words most often misheard, and the ones whose translation must not vary. One a line, English on the left, Chinese on the right."],
+  gHow: ["怎么填", "How to fill it in"],
+  gHowList: [["同一本两个方向都能用。", "只填一边的词，只在那一边是讲者的语言时帮上忙。", "两种语言里写法一样的词（比如 BERT）两边都要填。", "日常词不要放进来：它们会在没人说的时候也被听到。", "可以从表格里整块粘贴。", "改动从下一场开始生效。"],
+             ["One glossary serves both directions.", "A term with one side only helps when that side is the speaker's language.", "A word written the same in both (BERT, say) goes on both sides.", "Leave everyday words out: they get heard where nobody said them.", "A block copied from a spreadsheet can be pasted in.", "Changes apply from the next session."]],
   gName: ["这本术语的名字", "A name for this glossary"], gSave: ["保存", "Save"], gBack: ["返回", "Back"], gBackSure: ["不保存就返回？", "Leave without saving?"],
   gDelete: ["删除这一本", "Delete this glossary"], gDeleteSure: ["确定删除？", "Delete for sure?"], gSame: ["两边一样", "Same in both"], gRemove: ["去掉", "Remove"],
   gLost: ["连接断了，没有保存。", "The connection was lost; nothing was saved."], gFailed: ["没有存上：", "It could not be saved:"],
@@ -457,7 +502,7 @@ const T = {
   gStale: ["它在别处被改过了。返回后重新打开，再改一次。", "It was changed elsewhere. Go back, open it again and redo the change."],
   gNoName: ["先给它起个名字。", "Give it a name first."],
   gSide: ["有一条太长（最长 80 个字符）或者带了换行。", "A term is too long (at most 80 characters) or has a line break in it."],
-  gMany: ["一本最多 200 条：再多对识别的影响没有量过。只留专名和行话。", "At most 200 terms: what more of them do to recognition was never measured. Keep names and jargon only."],
+  gMany: ["一本最多 200 条。只留专名和行话，日常词去掉。", "At most 200 terms. Keep names and jargon; take everyday words out."],
   mLabel: ["从材料里找术语", "Find terms in the materials"],
   mNoModel: ["Dragoman 自己不带读材料的大模型。这台电脑上有一个在运行的话（llama.cpp、Ollama、LM Studio 等，OpenAI 兼容的接口），把它的地址填在这里；模型名可以不填。不填地址也不影响手工填表和粘贴。",
              "Dragoman ships no model for reading materials. If one runs on this computer (llama.cpp, Ollama, LM Studio…, an OpenAI-compatible interface), put its address here; the model's name is optional. Without one, typing and pasting terms work as before."],
@@ -492,6 +537,7 @@ const T = {
 const t = (k) => T[k][zh ? 0 : 1];
 const t2 = (table, k) => (T[table][k] || [k, k])[zh ? 0 : 1];
 for (const el of document.querySelectorAll("[data-t]")) el.innerHTML = t(el.dataset.t);
+document.getElementById("g-how").replaceChildren(...t("gHowList").map((line) => Object.assign(document.createElement("li"), { textContent: line })));
 const $ = (id) => document.getElementById(id);
 const dirButtons = [...document.querySelectorAll("#pair button")];
 dirButtons[0].textContent = t("en"); dirButtons[1].textContent = t("zhDir");
@@ -518,7 +564,7 @@ $("mics").onchange = () => localStorage.setItem("mic", $("mics").value);
 $("keep").checked = localStorage.getItem("keep") !== "0";
 $("keep").onchange = () => localStorage.setItem("keep", $("keep").checked ? "1" : "0");
 if (navigator.mediaDevices) { listMics(); navigator.mediaDevices.ondevicechange = listMics; }
-let mode = "live", uploading = null, opened = null, local = null, fileTrouble = "", watching = null, opening = null;
+let mode = "live", uploading = null, opened = null, local = null, fileTrouble = "", watching = null, opening = null, again = false;
 const fdirButtons = [...document.querySelectorAll("#fpair button")];
 fdirButtons[0].textContent = t("en"); fdirButtons[1].textContent = t("zhDir");
 const el = (tag, cls, text) => { const x = document.createElement(tag); if (cls) x.className = cls; if (text !== undefined) x.textContent = text; return x; };
@@ -583,7 +629,9 @@ function render() {
   }
   if (v === "failed") {
     $("failed-title").innerHTML = t(state.failed_at === "translation" ? "mtFailedTitle" : "failedTitle");
+    $("failed-say").textContent = t(state.failed_at === "translation" ? "mtFailedSay" : "failedSay");
     $("reason").textContent = state.error || "";
+    $("reason-more").hidden = !state.error;
   }
   const playing = v === "main" && mode === "file" && fileView(state, { uploading: !!uploading, opened: opened && opened.id }) === "done";
   if (opened && !playing) for (const m of [...$("player").querySelectorAll("video, audio"), opened.follow]) if (m) m.pause();   // nothing plays unseen
@@ -643,6 +691,9 @@ function renderPicker() {
               : `${u.all} term${u.all === 1 ? "" : "s"}` + (u.usable < u.all ? `, ${u.usable} usable for ${way}` : "") + (u.prompted !== null ? `; the first ${u.prompted} fit the recognizer's prompt, translation uses all` : "");
   }
   $("gloss-note").textContent = note;
+  const pace = session === "running" && live ? (live.silent ? "micSilent" : live.slow ? "paceSlow" : "") : "";
+  $("pace").textContent = pace ? t(pace) : ""; $("pace").hidden = !pace;
+  $("terms").classList.toggle("live", session === "running");
 }
 
 function wire(ed, first) {
@@ -832,6 +883,7 @@ function renderFile() {
   if (ex) $("export-text").textContent = ex.state === "running" ? t("exporting") : ex.state === "done" ? (zh ? `已存到“下载”文件夹：${ex.name}` : `Saved to Downloads: ${ex.name}`) : `${t("exportFailed")}${ex.error ? `（${ex.error}）` : ""}`;
   $("export-reveal").hidden = !(ex && ex.state === "done");
   $("dl-video").disabled = !!(state.export && state.export.state === "running");
+  $("dl-again").disabled = !!state.busy || state.phase !== "ready" || !state.file_ready;
   if (fv === "empty") {
     const free = !state.busy && state.phase === "ready";
     $("choose").disabled = !free;
@@ -883,7 +935,7 @@ function renderFile() {
                   "model-missing": "eModel", cancelled: "eCancelled" }[job.error] || "eCrashed";
     $("fail-why").textContent = t(why);
     const detail = ["eCrashed", "eMt", "eTts", "eModel"].includes(why) ? job.detail || "" : "";
-    $("fail-detail").textContent = detail; $("fail-detail").hidden = !detail;
+    $("fail-detail").textContent = detail; $("fail-more").hidden = !detail;
     $("fail-copy").hidden = !detail;
     const again = (state.files || []).some((f) => f.id === job.id) && !["eNoAudio", "eUnreadable", "eNoSpeech", "eCancelled"].includes(why);
     $("fail-retry").hidden = !again;
@@ -924,9 +976,35 @@ function build(base) {
   const o = opened, meta = o.meta, name = meta.name || "";
   $("done-name").textContent = name;
   const lead = el(o.picture ? "video" : "audio"), follow = new Audio(o.interp);
-  lead.controls = true; lead.preload = "auto"; lead.src = o.lead; if (o.picture) lead.playsInline = true;
+  lead.preload = "auto"; lead.src = o.lead;
   o.follow = follow;
-  $("player").replaceChildren(lead);
+  if (o.picture) lead.playsInline = true;
+  {   // the page's own play, line, time and speed, under the picture or alone: not the browser's bar
+    const play = el("button", "act", t("play")), seek = el("input"), time = el("span", "time", "0:00"), speed = el("select");
+    Object.assign(seek, { type: "range", min: 0, max: 0, step: 0.1, value: 0 }); seek.setAttribute("aria-label", t("seek"));
+    speed.setAttribute("aria-label", t("speed"));
+    for (const r of [0.75, 1, 1.25, 1.5, 2]) speed.append(Object.assign(el("option", "", `${r}×`), { value: r, selected: r === 1 }));
+    const bar = el("div", "transport"); bar.append(play, seek, time, speed);
+    const toggle = () => { if (lead.paused || lead.ended) lead.play(); else lead.pause(); };
+    const show = () => {
+      const all = Number.isFinite(lead.duration) ? lead.duration : 0;
+      seek.max = all; seek.value = lead.currentTime;
+      time.textContent = all ? `${clock(lead.currentTime)} / ${clock(all)}` : clock(lead.currentTime);
+      play.textContent = t(lead.paused || lead.ended ? "play" : "pause");
+    };
+    for (const ev of ["play", "pause", "ended", "timeupdate", "durationchange", "seeked"]) lead.addEventListener(ev, show);
+    play.onclick = toggle;
+    seek.oninput = () => { lead.currentTime = +seek.value; };
+    speed.onchange = () => { lead.playbackRate = +speed.value; };
+    if (o.picture) {
+      lead.onclick = () => { if (!lead.controls) toggle(); };
+      if (lead.requestFullscreen) {   // full screen has no room for this bar: there the browser's controls come back
+        const full = el("button", "quiet", t("full")); full.onclick = () => lead.requestFullscreen().catch(() => {}); bar.append(full);
+        lead.onfullscreenchange = () => { lead.controls = document.fullscreenElement === lead; };
+      }
+    }
+    $("player").replaceChildren(lead, bar);
+  }
   const note = (key) => { $("done-note").textContent = key ? t(key) : ""; $("done-note").hidden = !key; };
   note(o.fallback && looksLikeVideo(name) ? "pictureHint" : "");
   const mix = () => { const v = volumes(+$("mix").value); lead.volume = v.source; follow.volume = v.interp; };
@@ -971,7 +1049,9 @@ function build(base) {
   link($("dl-tgt"), base + "interp.srt", `${stem}.${meta.target}.srt`, `${t("dlSrt")} · ${meta.target === "zh" ? "中文" : "English"}`);
   $("dl-video").hidden = !(meta.video || o.picture || (meta.video === undefined && meta.kind !== "cast" && looksLikeVideo(name)));
   $("dl-video").onclick = () => { const v = volumes(+$("mix").value); tell({ do: "file-export", id: o.id, source: v.source, interp: v.interp }); };
-  $("dl-orig").hidden = meta.kind !== "cast";   // of a file the person has the original; of a broadcast only we do
+  $("dl-orig").hidden = $("dl-again").hidden = meta.kind !== "cast";   // of a file the person has the original; of a broadcast only we do
+  $("dl-again").title = t("dlAgainWhy");
+  $("dl-again").onclick = () => { closeJob(); again = true; tell({ do: "file-again", id: o.id }); render(); };
   link($("dl-orig"), base + "source.m4a", `${stem}.source.m4a`);
   URL.revokeObjectURL(o.text);
   o.text = URL.createObjectURL(new Blob([asText(meta.sentences)], { type: "text/plain;charset=utf-8" }));
@@ -1045,9 +1125,11 @@ function connect() {
       if (!m.cast || m.cast === "ending") castClosing = false;
       if (first && m.cast) mode = "cast";   // before a file left from earlier: the broadcast is waiting for its microphone
       else if (first && m.job) { mode = "file"; if (m.job.state === "running") watching = m.job.id; else if (m.job.state === "done") openJob(m.job.id); }
+      if (again && m.job && m.job.state === "running") { again = false; watching = m.job.id; }   // the job "file-again" asked for: its id is the service's
       if (m.job && m.job.state === "done" && m.job.id === watching) { watching = null; openJob(m.job.id); }
       if (opened && !(m.files || []).some((f) => f.id === opened.id)) closeJob();   // deleted in another tab
     }
+    else if (m.kind === "refused" && m.do === "file-again") { again = false; fileTrouble = t(m.code === "busy" ? "againBusy" : "againFailed"); }
     else if (m.kind === "job") { if (state) { const { kind, ...job } = m; state.job = job; } }
     else if (state) {
       if (m.kind === "plan") state.plan = m; else state.last = merge(state.last, m);
@@ -1125,6 +1207,13 @@ async function start() {
   sound.onended = () => { if (live && live.stream === stream) stop(t({ tab: "tabEnded", cast: "castMicLost" }[source] || "lost")); };
   mic.port.onmessage = (e) => {
     if (!(live && live.ready && ws.readyState === WebSocket.OPEN)) return;
+    if (source !== "tab") {   // a microphone that brings nothing at all (muted, or the wrong one): said after a while, taken back at the first sound
+      const now = performance.now(), had = live.silent;
+      let peak = 0; for (const x of new Int16Array(e.data)) if (x > peak || -x > peak) peak = Math.abs(x);
+      if (peak >= 33 || !live.loud) live.loud = now;        // 33 of 32768 is -60 dBFS
+      live.silent = now - live.loud > 15000;
+      if (live.silent !== had) render();
+    }
     if (asked && q.get("e2e")) { stats.chunks++; for (const x of new Int16Array(e.data)) stats.peak = Math.max(stats.peak, Math.abs(x)); }
     ws.send(e.data);
   };
@@ -1132,7 +1221,8 @@ async function start() {
     if (!live || live.ws !== ws) return;   // a word from a session that is already over
     if (typeof e.data !== "string") { stats.frames++; player.port.postMessage(e.data, [e.data]); return; }
     const ev = JSON.parse(e.data);
-    if (ev.kind === "stats") { if (live.count === ev.listeners) return; live.count = ev.listeners; }
+    if (ev.kind === "stats") { if (live.count === ev.listeners && !!live.slow === !!ev.slow) return; live.count = ev.listeners; live.slow = !!ev.slow; }
+    else if (ev.kind === "pace") live.slow = ev.slow;
     else if (ev.kind === "ready") {
       live.ready = true; session = "running"; live.route();
       if (source === "cast") { live.cast = ev; direction = ev.direction;  $("qr").innerHTML = ev.qr; $("addr").textContent = ev.address; }   // the code is drawn by our own service
@@ -1299,6 +1389,7 @@ if (demo === "terms") {
             main: { phase: "ready" }, gone: null }[demo] || null;
   if (demo === "installing") samples.push([0, 9.9e9], [20, 11.3e9]);
   if (demo === "main") { transcript = { heard: ["Technological developments have repeatedly transformed the practice of mathematics."], partial: "Recent artificial intelligence technologies, including symbolic", spoken: ["技术发展", "一再改变了", "数学的实践。"] }; breaks = [3]; session = q.get("live") ? "running" : "idle"; }
+  if (demo === "main" && q.get("note")) live = { [q.get("note")]: true, ws: { readyState: 3 }, stream: { getTracks: () => [] }, contexts: [] };   // ?demo=main&live=1&note=slow|silent
   render();
 } else {
   render();

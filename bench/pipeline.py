@@ -60,7 +60,7 @@ LEGACY_SENTENCE = dict(
     tts_temperature=0.7, tts_context_chain=False, tts_rep_penalty=1.05, rule2=0.6, rule3=15.0, waitk=False,
     min_chars=12, interpret_mode=False, write_min=25, max_s=180, decision="mt", tts_process=False, holdback=2,
     idle_sec=1.5, speak_units=(4, 16), min_growth=0, tts_max_tempo=1.0, tts_ref_max_tempo=1.0,
-    speak_eager=(0, 0.0), tts_trim_head=False, voices="", carry_max=0, gate=0.0)
+    speak_eager=(0, 0.0), tts_trim_head=False, voices="", carry_max=0, gate=0.0, tts_join=1)
 
 
 def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, mt_style=MT_STYLE,
@@ -78,7 +78,7 @@ def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, m
     cfg.update(overrides)
     (tts_temperature, tts_context_chain, tts_rep_penalty, rule2, rule3, waitk, min_chars, interpret_mode,
      write_min, max_s, decision, tts_process, holdback, idle_sec, speak_units, min_growth, tts_max_tempo,
-     tts_ref_max_tempo, speak_eager, tts_trim_head, voices, carry_max, gate) = (cfg[k] for k in LEGACY_SENTENCE)
+     tts_ref_max_tempo, speak_eager, tts_trim_head, voices, carry_max, gate, tts_join) = (cfg[k] for k in LEGACY_SENTENCE)
     ctx = mp.get_context("spawn")
     asr_in = ctx.Queue(maxsize=64)
     asr_out = ctx.Queue()
@@ -92,7 +92,7 @@ def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, m
         clone_audio=tts_clone_audio, clone_text=tts_clone_text,
         speed=tts_speed, temperature=tts_temperature,
         context_chain=tts_context_chain, rep_penalty=tts_rep_penalty, ref_max_tempo=tts_ref_max_tempo,
-        trim_head=tts_trim_head)
+        trim_head=tts_trim_head, **({"join": tts_join} if tts_process and tts_join > 1 else {}))   # joined units have no events of their own: the per-unit figures below assume 1
     log = []
 
     def emit(**kw):
@@ -154,8 +154,10 @@ def run_pipeline(wav, direction, tts_model, out_wav, event_log, mt_url=MT_URL, m
                 emit(event="tts_first_audio", seq=seq_)
             backlog = speaker.backlog(now)
             play_at = speaker.push(now, len(pcm) / tts.sr)
-            if first:
-                log.append({"event": "play_start", "seq": seq_, "t": play_at, "backlog": backlog})
+            if first and seq_ in getattr(tts, "joined", {}):
+                log.append({"event": "joined", "seq": seq_, "first": tts.joined[seq_], "t": now})   # units first..seq_ are in this piece
+            if first:   # a joined piece opens with its first unit's words: that unit's wait ends here (the others in it get no figure)
+                log.append({"event": "play_start", "seq": getattr(tts, "joined", {}).get(seq_, seq_), "t": play_at, "backlog": backlog})
             log.append({"event": "audio", "seq": seq_, "t": play_at, "dur": len(pcm) / tts.sr})
             audio_chunks.append(pcm)
             if segments is not None:
