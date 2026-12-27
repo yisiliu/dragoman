@@ -340,6 +340,7 @@ function connect() {
   setStatus(T.connecting);
   ws = new WebSocket(`ws://${location.host}/listen?ch=${ctx && !rtcOn ? channel : "none"}`
                      + (rtcOn && sid ? `&sid=${encodeURIComponent(sid)}` : "")   // the connection that is playing is still ours
+                     + (STAGE !== null && !ctx ? "&screen=1" : "")   // not counted among the listeners
                      + (seen ? `&after=${seen}` : "")   // the text that went by while the socket was away
                      + (KEY ? `&key=${encodeURIComponent(KEY)}` : ""));   // no audio is sent before the tap
   ws.binaryType = "arraybuffer";

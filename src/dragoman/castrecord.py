@@ -73,6 +73,7 @@ class Record:
         self._out = sf.SoundFile(os.path.join(folder, "interp.wav"), "w", SR_OUT, 1, "PCM_16")
         self._events = open(os.path.join(folder, "events.jsonl"), "w", encoding="utf-8")
         self._fed = self._said = 0   # samples
+        self._ahead = 0.0   # seconds of sound kept here that the interpreter did not count: it drops what comes while it changes direction
         tmp = os.path.join(folder, "job.json.part")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(dict(name=name, direction=direction, target=target, kind=KIND, created=int(time.time())), f, ensure_ascii=False)
@@ -94,10 +95,23 @@ class Record:
         self._out.write(np.asarray(pcm, np.float32))
         self._said += len(pcm)
 
+    def mark(self):
+        """Before a change of direction; hand it to turned() after."""
+        return self._fed
+
+    def turned(self, mark):
+        """The direction changed: the sound since mark() is here, but the interpreter's clock - the
+        `src` of its events, where a subtitle of the original is put - did not move for it."""
+        self._ahead += (self._fed - mark) / SR_IN
+        if not self._events.closed:
+            self._events.write(json.dumps(dict(at=round(self._fed / SR_IN, 2), kind="direction")) + "\n")
+            self._events.flush()
+
     def text(self, ev):
         """Called from the interpreter's thread, which may still be saying something as the record closes."""
         if ev.get("kind") in ("partial", "final", "interp") and not self._events.closed:
-            self._events.write(json.dumps(dict(at=round(self._fed / SR_IN, 2), kind=ev["kind"], text=ev.get("text", ""), src=ev.get("src")), ensure_ascii=False) + "\n")
+            self._events.write(json.dumps(dict(at=round(self._fed / SR_IN, 2), kind=ev["kind"], text=ev.get("text", ""),
+                                               src=ev["src"] + self._ahead if isinstance(ev.get("src"), (int, float)) else None), ensure_ascii=False) + "\n")
             if ev["kind"] != "partial":
                 self._events.flush()
 
@@ -149,6 +163,8 @@ def finish(folder):
     meta = dict(version=VERSION, kind=KIND, name=job.get("name", ""), direction=job.get("direction"), target=job.get("target"),
                 duration=round(seconds["interp"], 2), source_duration=round(seconds["source"], 2),
                 finished=int(time.time()), silent=[], sentences=rows)
+    if any(e.get("kind") == "direction" for e in events):
+        meta["turned"] = True   # two languages in one recording: not something a file job can redo (jobs.again)
     write_json(os.path.join(folder, "meta.json"), meta)
     for name in ("source.wav", "interp.wav", "events.jsonl"):
         os.remove(os.path.join(folder, name))

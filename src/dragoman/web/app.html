@@ -82,6 +82,13 @@ h1 em { font-style: italic; color: var(--seal); }
 .hear button { font: inherit; color: var(--ink-3); padding-bottom: 0.15rem; border-bottom: 1px solid transparent; }
 .hear button[aria-pressed="true"] { color: var(--ink); border-color: var(--seal); }
 .hear button:disabled { opacity: 0.4; }
+.hear .why { flex-basis: 100%; color: var(--ink-3); }
+.desk #skip { margin-left: -1rem; }
+.cast .screen { font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: 0 0 0.8rem; }
+.cast .screen .addr { display: block; font-size: 0.85rem; margin: 0.3rem 0 0.4rem; color: var(--ink); }
+.cast .screen label { display: inline-flex; align-items: baseline; gap: 0.5rem; margin-right: 1.4rem; }
+.cast .screen input { accent-color: var(--seal); margin: 0; align-self: center; }
+.cast .screen .quiet { margin-left: 0; margin-right: 1.2rem; }
 .mic { display: flex; align-items: baseline; gap: 0.8rem; font-family: var(--sans); font-size: 0.85rem; color: var(--ink-2); margin: -0.4rem 0 1.4rem; }
 .mic input { accent-color: var(--seal); margin: 0; align-self: center; }
 .mic select { font: inherit; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); padding: 0.15rem 0.2rem; max-width: 22rem; }
@@ -327,6 +334,7 @@ footer #lang { float: right; }
         <button data-dir="zh" aria-pressed="false"></button>
       </div>
       <button class="act" id="go"></button>
+      <button class="quiet" id="skip" data-t="skip" hidden></button>
     </div>
     <div id="terms-main">
       <div class="terms" id="terms">
@@ -344,15 +352,22 @@ footer #lang { float: right; }
       <span data-t="hearLabel"></span>
       <button data-hear="duck" data-t="hearDuck"></button><button data-hear="mute" data-t="hearMute"></button><button data-hear="split" data-t="hearSplit"></button>
     </div>
+    <div class="hear" id="voice" role="group">
+      <span data-t="voiceLabel"></span>
+      <button data-voice="pool" data-t="voicePool"></button><button data-voice="speaker" data-t="voiceSpeaker"></button><button data-voice="fixed" data-t="voiceFixed"></button>
+      <span class="why" id="voice-why" data-t="voiceWhy" hidden></span>
+    </div>
     <p class="notice" id="tabhint" hidden style="margin-bottom:1.2rem"></p>
     <label class="mic" id="microw" hidden><span data-t="micLabel"></span><select id="mics"></select></label>
-    <label class="mic" id="keeprow" hidden><input type="checkbox" id="keep"><span data-t="castKeep"></span></label>
+    <label class="mic" id="keeprow" hidden><input type="checkbox" id="keep"><span id="keeptext"></span></label>
     <div class="cast" id="castbox" hidden>
       <div class="qr" id="qr"></div>
       <div>
         <p class="lede" data-t="castScan"></p>
         <p class="addr" id="addr"></p>
         <p class="figures" id="castcount"></p>
+        <p class="screen"><span data-t="stageLabel"></span><span class="addr" id="stageaddr"></span>
+          <label><input type="checkbox" id="stageboth"><span data-t="stageBoth"></span></label><button class="quiet" id="stagedown" data-t="stageSmaller"></button><button class="quiet" id="stageup" data-t="stageLarger"></button></p>
         <p class="notice" data-t="castHelp"></p>
       </div>
     </div>
@@ -436,6 +451,15 @@ const T = {
   castElsewhere: ["另一个标签页正在广播。", "Another tab is running the broadcast."],
   paceSlow: ["这台电脑正忙，译音会慢几秒。关掉别的占显卡的程序（视频、别的模型）会好些。", "This computer is busy and the interpretation will trail by seconds. Closing whatever else uses the graphics chip (video, other models) helps."],
   micSilent: ["麦克风里有一阵没有声音了。如果有人在说话，看看麦克风有没有选对、有没有被静音。", "No sound has come from the microphone for a while. If someone is speaking, check that the right microphone is chosen and not muted."],
+  voiceLabel: ["译音的声音", "The voice"], voicePool: ["预置的，每位讲者配一个", "Built-in, one for each speaker"], voiceSpeaker: ["讲者本人的", "The speaker's own"], voiceFixed: ["从头到尾同一个", "One throughout"],
+  voiceWhy: ["听够一位讲者约 5 秒后，改用这位讲者自己的声音念译文。像，但不会很像；背景有音乐或噪声时会变差。", "After about 5 seconds of a speaker, the interpretation is spoken in that speaker's own voice. It resembles them without matching; music or noise behind them makes it worse."],
+  skip: ["跳到现在", "Skip to now"],
+  skipWhy: ["丢掉还没念出来的译音和正在译的这一句，从现在说的接着译。讲者说错重来，或者译音落后太多时用。", "Drops the interpretation not yet spoken and the sentence under way, and goes on from what is being said now. For a speaker who starts over, or when the voice is far behind."],
+  liveKeep: ["留一份记录：原声、译音和文字。停止后在“文件”里。", "Keep a record: the original, the interpretation and the text. It is under File once you stop."],
+  busyKeep: ["正在保存刚才那一场的记录，马上就好。", "The record of the session just ended is being saved. One moment."],
+  stageLabel: ["会场大屏：在接投影的电脑上用浏览器打开这个地址，再全屏。那台电脑要连着同一个 Wi-Fi。", "For the hall's screen: open this address in a browser on the computer at the projector, then go full screen. That computer must be on the same Wi-Fi."],
+  stageBoth: ["大屏上也显示原文", "Show the original there too"], stageSmaller: ["字小一号", "Smaller type"], stageLarger: ["字大一号", "Larger type"],
+  byInterp: ["听译音", "the interpretation"], bySource: ["听原声", "the original"], byNone: ["只看字幕", "subtitles only"],
   busyRoom: ["正在广播。停止广播后才能开始。", "A broadcast is running. Stop it first."],
   hearLabel: ["原声", "The original"], hearDuck: ["压低", "Quieter"], hearMute: ["不要", "Off"], hearSplit: ["放左耳，译音放右耳", "Left ear, interpretation right"],
   tabHint: ["点“开始”后，在 Chrome 弹出的窗口里选正在开会或放视频的标签页，并让“同时共享标签页音频”开着。",
@@ -469,10 +493,10 @@ const T = {
   dlAudio: ["下载译音", "Download the interpretation"], dlSrt: ["字幕", "Subtitles"], dlOrig: ["原声", "The original sound"], dlVideo: ["导出视频", "Export the video"], dlAgain: ["再译一遍（不赶时间）", "Interpret it again, unhurried"],
   againBusy: ["Dragoman 正忙，等它做完再点。", "Dragoman is busy; ask again when it is done."],
   againFailed: ["没能开始：这份记录不在了，或者磁盘空间不够。", "It could not be started: the record is gone, or the disk is nearly full."],
-  dlAgainWhy: ["广播是边听边译的。这里把它的原声当成一个文件：每句话听完再译，更准；要花和录音差不多长的时间，结果是文件列表里新的一项。", "The broadcast was interpreted as it was spoken. This takes its original sound as a file: each sentence is heard to its end before it is translated, which is more accurate. It takes about as long as the recording, and the result is a new entry in the list."], exportReveal: ["在访达中显示", "Show in Finder"],
+  dlAgainWhy: ["这份记录是边听边译的。这里把它的原声当成一个文件：每句话听完再译，更准；要花和录音差不多长的时间，结果是文件列表里新的一项。", "This record was interpreted as it was spoken. This takes its original sound as a file: each sentence is heard to its end before it is translated, which is more accurate. It takes about as long as the recording, and the result is a new entry in the list."], exportReveal: ["在访达中显示", "Show in Finder"],
   exporting: ["正在导出视频：画面不动，声音换成现在这个音量比例的混音，带两种字幕…", "Exporting the video: the picture as it is, the sound at the balance set here, both subtitles…"],
   exportFailed: ["视频没有导出来", "The video could not be exported"], dlText: ["对照文字稿", "Transcript, both languages"],
-  castKeep: ["留一份记录：原声、译音和文字。广播结束后在“文件”里。", "Keep a record: the original, the interpretation and the text. It is under Files when the broadcast ends."],
+  castKeep: ["留一份记录：原声、译音和文字。广播结束后在“文件”里。", "Keep a record: the original, the interpretation and the text. It is under File when the broadcast ends."],
   open: ["打开", "Open"], del: ["删除", "Delete"], delSure: ["确定删除？", "Delete for sure?"],
   unfinished: ["没做完", "Not finished"],
   pictureHint: ["把原来的视频再拖到这个页面上，就能看着画面听。", "Drop the original video on this page again to watch the picture with it."],
@@ -561,8 +585,11 @@ async function listMics() {
   $("mics").value = found.some((d) => d.deviceId === wanted) ? wanted : "";
 }
 $("mics").onchange = () => localStorage.setItem("mic", $("mics").value);
-$("keep").checked = localStorage.getItem("keep") !== "0";
-$("keep").onchange = () => localStorage.setItem("keep", $("keep").checked ? "1" : "0");
+// a record: of a broadcast unless the person said no, of one's own session only when asked for
+const keeping = () => mode === "cast" ? localStorage.getItem("keep") !== "0" : localStorage.getItem("keepLive") === "1";
+$("keep").onchange = () => localStorage.setItem(mode === "cast" ? "keep" : "keepLive", $("keep").checked ? "1" : "0");
+let voices = ["pool", "speaker", "fixed"].includes(localStorage.getItem("voices")) ? localStorage.getItem("voices") : "pool";
+const SIZES = [0.6, 0.72, 0.85, 1, 1.2, 1.45, 1.75];   // the type sizes of the hall's screen (broadcast.STAGE_SIZES)
 if (navigator.mediaDevices) { listMics(); navigator.mediaDevices.ondevicechange = listMics; }
 let mode = "live", uploading = null, opened = null, local = null, fileTrouble = "", watching = null, opening = null, again = false;
 const fdirButtons = [...document.querySelectorAll("#fpair button")];
@@ -648,9 +675,23 @@ function render() {
     const ending = castClosing || state.cast === "ending";
     const again = cast && session === "idle" && state.cast === "lost" && !ending;   // a broadcast waiting for its sound
     $("microw").hidden = !(cast && session === "idle");
-    $("keeprow").hidden = !(cast && session === "idle" && !state.cast);   // decided when a broadcast starts, not when its microphone comes back
+    $("keeprow").hidden = !(session === "idle" && !(cast && state.cast));   // decided when a broadcast starts, not when its microphone comes back
+    $("keeptext").textContent = t(cast ? "castKeep" : "liveKeep");
+    if (session === "idle") $("keep").checked = keeping();
+    for (const b of $("voice").querySelectorAll("button")) { b.setAttribute("aria-pressed", String(b.dataset.voice === voices)); b.disabled = session !== "idle" || (cast && !!state.cast); }
+    $("voice").hidden = session !== "idle" || (cast && !!state.cast);   // chosen before a session; while one runs the page stays as quiet as it was
+    $("voice-why").hidden = voices !== "speaker";
+    $("skip").hidden = session !== "running";
     $("castbox").hidden = !(cast && mine && live.cast);
-    if (mine && live.cast) $("castcount").textContent = zh ? `${live.count || 0} 人在听` : `${live.count || 0} listening`;
+    if (mine && live.cast) {
+      const n = live.count || 0, by = live.by || {};
+      const parts = [["byInterp", by.interp], ["bySource", by.source], ["byNone", by.none]].filter((x) => x[1]).map((x) => zh ? `${t(x[0])} ${x[1]}` : `${x[1]} ${t(x[0])}`);
+      $("castcount").textContent = (zh ? `${n} 人在听` : `${n} listening`) + (parts.length > 1 ? (zh ? "：" : ": ") + parts.join(" · ") : "");
+      const st = live.cast.stage || { both: false, size: 1 };
+      $("stageaddr").textContent = live.cast.stage_address || "";
+      $("stageboth").checked = st.both;
+      $("stagedown").disabled = SIZES.indexOf(st.size) <= 0; $("stageup").disabled = SIZES.indexOf(st.size) >= SIZES.length - 1;
+    }
     const note = !(cast && !mine && session === "idle") ? "" : ending ? t("castEnding") : { lost: t("castLost"), on: t("castElsewhere") }[state.cast] || "";
     $("castnote").textContent = note; $("castnote").hidden = !note;
     $("castendrow").hidden = !note || ending;
@@ -660,11 +701,11 @@ function render() {
     go.disabled = !(session === "running" || canStart(state, session) || again) || (cast && ending);
     go.hidden = session === "asking";
     $("ask").hidden = session !== "asking";
-    for (const b of dirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = !canSwitch(session) || mine || (cast && !!state.cast); }
-    const why = { live: "busyLive", room: "busyRoom", extract: "busyExtract" }[state.busy] || "busyFile";
+    for (const b of dirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = !canSwitch(session) || (cast && !!state.cast && !mine); }   // somebody else's broadcast is not ours to turn
+    const why = { live: "busyLive", room: "busyRoom", extract: "busyExtract", keep: "busyKeep" }[state.busy] || "busyFile";
     const held = session === "idle" && state.busy && !(cast && state.busy === "room") ? t(why) : "";
     if (held) trouble(held);
-    else if ([t("busyFile"), t("busyLive"), t("busyRoom"), t("busyExtract")].includes($("trouble").textContent)) trouble("");
+    else if ([t("busyFile"), t("busyLive"), t("busyRoom"), t("busyExtract"), t("busyKeep")].includes($("trouble").textContent)) trouble("");
     paint();
   }
 }
@@ -887,8 +928,8 @@ function renderFile() {
   if (fv === "empty") {
     const free = !state.busy && state.phase === "ready";
     $("choose").disabled = !free;
-    $("fbusy").hidden = !["live", "room", "extract"].includes(state.busy);
-    $("fbusy").textContent = t({ room: "busyRoom", extract: "busyExtract" }[state.busy] || "fBusyLive");
+    $("fbusy").hidden = !["live", "room", "extract", "keep"].includes(state.busy);
+    $("fbusy").textContent = t({ room: "busyRoom", extract: "busyExtract", keep: "busyKeep" }[state.busy] || "fBusyLive");
     $("ftrouble").textContent = fileTrouble; $("ftrouble").hidden = !fileTrouble;
     for (const b of fdirButtons) { b.setAttribute("aria-pressed", String(b.dataset.dir === direction)); b.disabled = session !== "idle"; }
     const shelf = $("shelf");
@@ -1049,7 +1090,8 @@ function build(base) {
   link($("dl-tgt"), base + "interp.srt", `${stem}.${meta.target}.srt`, `${t("dlSrt")} · ${meta.target === "zh" ? "中文" : "English"}`);
   $("dl-video").hidden = !(meta.video || o.picture || (meta.video === undefined && meta.kind !== "cast" && looksLikeVideo(name)));
   $("dl-video").onclick = () => { const v = volumes(+$("mix").value); tell({ do: "file-export", id: o.id, source: v.source, interp: v.interp }); };
-  $("dl-orig").hidden = $("dl-again").hidden = meta.kind !== "cast";   // of a file the person has the original; of a broadcast only we do
+  $("dl-orig").hidden = meta.kind !== "cast";
+  $("dl-again").hidden = meta.kind !== "cast" || !!meta.turned;   // a record in two languages is not a file in one   // of a file the person has the original; of a broadcast only we do
   $("dl-again").title = t("dlAgainWhy");
   $("dl-again").onclick = () => { closeJob(); again = true; tell({ do: "file-again", id: o.id }); render(); };
   link($("dl-orig"), base + "source.m4a", `${stem}.source.m4a`);
@@ -1181,7 +1223,7 @@ async function start() {
   }
   const terms = chosen() ? `&glossary=${chosen()}` : "";
   // a broadcast: the same microphone to another socket, and nothing comes back to be played here
-  const ws = new WebSocket(source === "cast" ? `ws://${location.host}/room?direction=${direction}${$("keep").checked ? "" : "&record=0"}${terms}` : `ws://${location.host}/live?direction=${direction}&layout=mono&voices=pool${terms}`);
+  const ws = new WebSocket(source === "cast" ? `ws://${location.host}/room?direction=${direction}&voices=${voices}${$("keep").checked ? "" : "&record=0"}${terms}` : `ws://${location.host}/live?direction=${direction}&layout=mono&voices=${voices}${$("keep").checked ? "&record=1" : ""}${terms}`);
   ws.binaryType = "arraybuffer";
   const mic = new AudioWorkletNode(capture, "capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
   capture.createMediaStreamSource(stream).connect(mic);
@@ -1221,7 +1263,12 @@ async function start() {
     if (!live || live.ws !== ws) return;   // a word from a session that is already over
     if (typeof e.data !== "string") { stats.frames++; player.port.postMessage(e.data, [e.data]); return; }
     const ev = JSON.parse(e.data);
-    if (ev.kind === "stats") { if (live.count === ev.listeners && !!live.slow === !!ev.slow) return; live.count = ev.listeners; live.slow = !!ev.slow; }
+    if (ev.kind === "stats") {
+      const by = JSON.stringify(ev.by || {});
+      if (live.count === ev.listeners && !!live.slow === !!ev.slow && live.bySeen === by) return;
+      live.count = ev.listeners; live.slow = !!ev.slow; live.by = ev.by; live.bySeen = by;
+    }
+    else if (ev.kind === "heading") { direction = ev.direction; if (live.cast) live.cast.stage = ev.stage; }   // a broadcast's direction or its screen, as the service now has them
     else if (ev.kind === "pace") live.slow = ev.slow;
     else if (ev.kind === "ready") {
       live.ready = true; session = "running"; live.route();
@@ -1297,6 +1344,17 @@ $("lang").onclick = () => { localStorage.setItem("lang", zh ? "en" : "zh"); loca
 $("m-cancel").onclick = () => gsend(editing, { do: "cancel" });
 $("m-again").onclick = () => { editing.find.phase = "idle"; renderTerms(); };
 $("castend").onclick = () => tell({ do: "cast-stop" });
+for (const b of $("voice").querySelectorAll("button")) b.onclick = () => { voices = b.dataset.voice; localStorage.setItem("voices", voices); render(); };
+$("skip").title = t("skipWhy");
+$("skip").onclick = () => { if (live && live.ws.readyState === WebSocket.OPEN) live.ws.send("CANCEL"); };
+// the hall's screen: what is set here goes to every screen that is open; the service's answer redraws this
+const stage = (change) => {
+  if (!(live && live.cast && live.ws.readyState === WebSocket.OPEN)) return;
+  live.ws.send(JSON.stringify({ set: "stage", value: { ...(live.cast.stage || { both: false, size: 1 }), ...change } }));
+};
+$("stageboth").onchange = () => stage({ both: $("stageboth").checked });
+const resize = (step) => { const now = SIZES.indexOf(((live && live.cast && live.cast.stage) || { size: 1 }).size); stage({ size: SIZES[Math.max(0, Math.min(SIZES.length - 1, now + step))] }); };
+$("stagedown").onclick = () => resize(-1); $("stageup").onclick = () => resize(1);
 $("export-reveal").onclick = () => tell({ do: "file-reveal" });
 for (const b of $("hear").querySelectorAll("button")) b.onclick = () => { hear = b.dataset.hear; localStorage.setItem("hear", hear); if (live) live.route(); render(); };
 for (const b of fdirButtons) b.onclick = () => { direction = b.dataset.dir; render(); };
@@ -1376,7 +1434,7 @@ if (demo === "terms") {
 } else if (demo === "cast") {
   connected = true; mode = "cast"; session = "running";
   state = { phase: "ready", busy: "room", cast: "on" };
-  live = { source: "cast", count: 12, cast: { address: "http://192.168.1.23:8781/?key=Qm3x_Ta9" }, ws: { readyState: 3 }, stream: { getTracks: () => [] }, contexts: [] };
+  live = { source: "cast", count: 12, by: { interp: 9, source: 2, none: 1 }, cast: { address: "http://192.168.1.23:8781/?key=Qm3x_Ta9", stage_address: "http://192.168.1.23:8781/?key=Qm3x_Ta9&stage" }, ws: { readyState: 3 }, stream: { getTracks: () => [] }, contexts: [] };
   $("addr").textContent = live.cast.address;
   $("qr").innerHTML = `<svg viewBox="0 0 21 21" shape-rendering="crispEdges"><rect width="21" height="21" fill="#f6f1e7"/>${[...Array(441)].map((_, i) => ((i * 7919) % 13 < 6 ? `<rect x="${i % 21}" y="${Math.floor(i / 21)}" width="1" height="1" fill="#1c1814"/>` : "")).join("")}</svg>`;
   transcript = { heard: ["Technological developments have repeatedly transformed the practice of mathematics."], partial: "", spoken: ["技术的发展一再改变了数学的实践。"] };

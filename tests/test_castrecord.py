@@ -107,5 +107,30 @@ class RecordTest(unittest.TestCase):
         rec.close()
 
 
+
+class TurnedTest(unittest.TestCase):
+    def test_a_change_of_direction_is_remembered_and_the_sound_it_dropped_is_counted(self):
+        import tempfile
+        import numpy as np
+        from dragoman import castrecord, jobs
+        with tempfile.TemporaryDirectory() as root:
+            job, folder = jobs.new(root)
+            rec = castrecord.Record(folder, "x", "en", "zh")
+            rec.source(np.zeros(16000 * 4, np.float32))
+            rec.text({"kind": "final", "text": "one", "src": 3.0})
+            mark = rec.mark()
+            rec.source(np.zeros(16000 * 2, np.float32))   # the interpreter drops these two seconds: its clock stays at 4
+            rec.turned(mark)
+            rec.source(np.zeros(16000 * 3, np.float32))
+            rec.text({"kind": "partial", "text": "er", "src": 5.0})
+            rec.text({"kind": "final", "text": "二", "src": 6.0})   # 6 s on its clock is 8 s into the sound
+            rec.interp(np.zeros(24000, np.float32))
+            rec.close()
+            meta = castrecord.finish(folder)
+            self.assertTrue(meta["turned"])
+            self.assertEqual([round(r["b"]) for r in meta["sentences"]], [3, 8])
+            self.assertIsNone(jobs.again(root, job, " again"))
+
+
 if __name__ == "__main__":
     unittest.main()

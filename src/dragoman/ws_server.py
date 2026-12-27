@@ -59,12 +59,28 @@ def session_params(path, defaults):
     return params, None
 
 
-async def session(ws, direction, layout, clone_audio, clone_text, glossary, voices, clone_lang=None):
+async def session(ws, direction, layout, clone_audio, clone_text, glossary, voices, clone_lang=None, tap=None):
+    """tap: something that keeps the session - source(pcm16k), interp(pcm24k, one channel), text(event) -
+    such as castrecord.Record. Its text() is called on the interpreter's thread."""
     import websockets
     loop = asyncio.get_running_loop()
     texts = asyncio.Queue()
+
+    def keep(what, *a):
+        """A record that can no longer be written (a full disk) ends the record, not the session."""
+        nonlocal tap
+        try:
+            return getattr(tap, what)(*a)
+        except Exception as e:
+            tap = None
+            loop.call_soon_threadsafe(texts.put_nowait, {"kind": "error", "text": t(f"记录写不下去了，同传照常继续：{e}", f"The record can no longer be written; the interpretation goes on: {e}")})
+
+    def heard(ev):
+        if tap and ev.get("kind") != "pace":   # how fast the voice goes is not what was said
+            keep("text", ev)
+        loop.call_soon_threadsafe(texts.put_nowait, ev)
     try:
-        li = LiveInterpreter(direction, layout=layout, on_text=lambda ev: loop.call_soon_threadsafe(texts.put_nowait, ev),
+        li = LiveInterpreter(direction, layout=layout, on_text=heard,
                              clone_audio=clone_audio, clone_text=clone_text, glossary=glossary, voices=voices,
                              clone_lang=clone_lang)
     except ValueError as e:   # a glossary that names nothing: said, as a start that fails is
@@ -86,6 +102,8 @@ async def session(ws, direction, layout, clone_audio, clone_text, glossary, voic
         t = loop.time()
         while True:
             frames = li.read(FRAME)
+            if tap:
+                keep("interp", frames[:, -1] if frames.ndim > 1 else frames)   # stereo: the interpretation is on the right
             await ws.send((np.clip(frames, -1, 1) * 32767).astype("<i2").tobytes())
             while not texts.empty():
                 await ws.send(json.dumps(texts.get_nowait(), ensure_ascii=False))
@@ -95,8 +113,11 @@ async def session(ws, direction, layout, clone_audio, clone_text, glossary, voic
     async def change(direction):
         """Off the receiving loop: the recognizer takes 1-3 s to change, and audio that arrives
         meanwhile has to be read and dropped (feed() does that), not queued up for the new one."""
+        before, mark = (li.direction, li.target), tap and keep("mark")
         try:
             await asyncio.to_thread(li.switch, direction)
+            if tap and (li.direction, li.target) != before:
+                keep("turned", mark)
             reply = {"kind": "direction", "direction": li.direction, "target": li.target}
         except ValueError as e:   # its recognizer is not installed: the session goes on as it was
             reply = {"kind": "error", "text": str(e)}
@@ -116,7 +137,10 @@ async def session(ws, direction, layout, clone_audio, clone_text, glossary, voic
                 break
             if isinstance(msg, bytes):
                 try:
-                    li.feed(np.frombuffer(msg, dtype="<i2").astype(np.float32) / 32768.0)
+                    pcm = np.frombuffer(msg, dtype="<i2").astype(np.float32) / 32768.0
+                    if tap:
+                        keep("source", pcm)
+                    li.feed(pcm)
                 except RuntimeError:   # the recognizer died; li.error is set and its text is queued
                     break
                 continue
@@ -139,6 +163,8 @@ async def session(ws, direction, layout, clone_audio, clone_text, glossary, voic
         drain = False
     finally:   # every way out unloads the session's models, also an exception
         started = not isinstance((await asyncio.gather(starting, return_exceptions=True))[0], BaseException)
+        if changing:   # a client that left in the middle of a change: closing beside it left a recognizer nobody closed
+            await asyncio.gather(changing, return_exceptions=True)
         if started:
             # a client that just closed (a page's Stop, a closed tab) used to be drained like one that
             # said EOS: nothing read the queue any more, and the session waited for it to empty for

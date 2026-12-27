@@ -117,7 +117,7 @@ class Hub:
         self.sounding = {}   # channel -> the previous frame had sound
 
     def join(self, channel):
-        listener = Listener(channel if channel in CHANNELS + ("pcm16", "host") else "interp", self.backlog)
+        listener = Listener(channel if channel in CHANNELS + ("pcm16", "host", "screen") else "interp", self.backlog)
         self.listeners.add(listener)
         return listener
 
@@ -198,6 +198,8 @@ async def attend(ws, hub, seats, query, hello, joined=None):
     import secrets
     channel = query.get("ch", ["interp"])[0]
     channel = channel if channel in CHANNELS else "interp"
+    if query.get("screen") and channel == "none":   # the hall's screen shows the text to the room: it is not somebody listening
+        channel = "screen"
     sid = query.get("sid", [""])[0]
     listener = hub.join(channel)
     seat = seats.claim(sid, ws, listener) if seats else None

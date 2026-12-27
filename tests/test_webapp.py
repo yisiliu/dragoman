@@ -56,6 +56,20 @@ class StateTest(unittest.TestCase):
         self.assertTrue(self.s.mt_ready())
         self.assertEqual([x["phase"] for x in self.seen], ["starting", "ready"])
 
+    def test_news_that_is_not_a_change_of_phase_does_not_start_the_translation_server_again(self):
+        # a record recovered, or a glossary found, while the server loaded announced the state with
+        # the phase still "starting": a second server was started, the first was stopped for it,
+        # and the page said the translation had failed (2026-12-27)
+        phases = []
+        s = w.State(self.seen.append, phases.append)
+        s.begin(dict(live_ready=True), missing_bytes=0, free_bytes=10)
+        s.tell(files=[])
+        s.tell(glossaries=[])
+        self.assertEqual(phases, ["starting"])
+        self.assertEqual(len(self.seen), 3)
+        s.mt_ready()
+        self.assertEqual(phases, ["starting", "ready"])
+
     def test_with_models_missing_it_waits_to_be_told(self):
         self.s.begin(dict(live_ready=False), missing_bytes=27, free_bytes=100)
         self.assertEqual(self.seen[-1], dict(kind="state", phase="need-setup", missing_bytes=27, free_bytes=100,

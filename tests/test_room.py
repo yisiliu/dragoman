@@ -432,3 +432,74 @@ class RtcTest(unittest.IsolatedAsyncioTestCase):
                 await Phone(self.room.bound).socket()
         finally:
             room.LIMIT = was
+
+
+class HostTest(unittest.IsolatedAsyncioTestCase):
+    """What the host's page asks for while a broadcast runs (it arrives over the app's own port)."""
+
+    async def asyncSetUp(self):
+        self.room = room.Room(key="secret")
+        self.li = self.room.li = Fake()
+        self.li.cancelled = 0
+        self.li.cancel = lambda: setattr(self.li, "cancelled", self.li.cancelled + 1) or 1.5
+
+        def switch(direction):
+            if direction == "es-en":
+                raise ValueError("no recognizer for es")
+            self.li.direction, self.li.target = direction, {"zh": "en", "en": "zh"}[direction]
+        self.li.switch = switch
+        await self.room.open("127.0.0.1", 0)
+        self.host = self.room.hub.join("host")
+
+    async def asyncTearDown(self):
+        await self.room.close()
+
+    def told(self):
+        return [json.loads(x) for x in self.host.take() if isinstance(x, str)]
+
+    async def test_stop_is_for_the_caller_and_cancel_drops_what_waits(self):
+        self.assertEqual(self.room.said("STOP"), "stop")
+        self.assertIsNone(self.room.said("CANCEL"))
+        self.assertEqual(self.li.cancelled, 1)
+        self.assertIsNone(self.room.said("nonsense"))
+        self.assertIsNone(self.room.said('{"set": "key", "value": "mine"}'))   # the command line's host page may; this one's key is the room's own
+        self.assertEqual(self.room.key, "secret")
+
+    async def test_another_direction_is_told_to_the_host_and_to_whoever_listens(self):
+        async with websockets.connect(f"ws://{self.room.bound}/listen?ch=none&key=secret", origin=f"http://{self.room.bound}") as ws:
+            await ws.recv()
+            self.room.said("DIRECTION zh")
+            heading = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        self.assertEqual((heading["kind"], heading["direction"], heading["target"]), ("heading", "zh", "en"))
+        self.assertEqual([(e["kind"], e["direction"]) for e in self.told()], [("heading", "zh")])
+        self.assertEqual(self.room.access()["direction"], "zh")
+
+    async def test_a_direction_that_cannot_be_had_leaves_things_as_they_were_and_says_so(self):
+        self.room.said("DIRECTION es-en")
+        self.room.said("DIRECTION fr-xx")   # not a direction at all
+        await asyncio.sleep(0.2)
+        told = self.told()
+        self.assertEqual([e["kind"] for e in told], ["error"])
+        self.assertIn("es", told[0]["text"])
+        self.assertEqual(self.li.direction, "en")
+
+    async def test_the_halls_screen_has_an_address_and_follows_what_the_host_sets(self):
+        stage = self.room.access()["stage_address"]
+        self.assertEqual(stage, f"http://{self.room.bound}/?key=secret&stage")
+        async with websockets.connect(f"ws://{self.room.bound}/listen?ch=none&key=secret", origin=f"http://{self.room.bound}") as ws:
+            self.assertIsNone(json.loads(await ws.recv())["stage"])
+            self.room.said(json.dumps({"set": "stage", "value": {"both": True, "size": 1.2}}))
+            self.assertEqual(json.loads(await asyncio.wait_for(ws.recv(), 5))["stage"], {"both": True, "size": 1.2})
+            self.room.said(json.dumps({"set": "stage", "value": {"both": True, "size": 7}}))   # not a size the screen has
+        self.assertEqual(self.room.stage, {"both": True, "size": 1.2})
+        async with websockets.connect(f"ws://{self.room.bound}/listen?ch=none&key=secret", origin=f"http://{self.room.bound}") as ws:
+            self.assertEqual(json.loads(await ws.recv())["stage"], {"both": True, "size": 1.2})   # a screen opened later
+
+    async def test_the_count_says_who_listens_to_what(self):
+        at, origin = f"ws://{self.room.bound}/listen?key=secret", f"http://{self.room.bound}"
+        async with websockets.connect(f"{at}&ch=interp", origin=origin) as a, websockets.connect(f"{at}&ch=source", origin=origin) as b, \
+                websockets.connect(f"{at}&ch=none", origin=origin) as c, websockets.connect(f"{at}&ch=none&screen=1", origin=origin) as d:
+            for ws in (a, b, c, d):   # d: the hall's screen, which nobody listens through
+                await ws.recv()
+            stats = self.room.stats()
+        self.assertEqual((stats["listeners"], stats["by"]), (3, {"interp": 1, "source": 1, "none": 1}))

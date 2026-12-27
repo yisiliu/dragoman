@@ -101,8 +101,8 @@ def again(root, job, suffix, free=None, into=None):
     sound = folder and os.path.join(folder, "source.m4a")
     other = {"en": "zh", "zh": "en"}   # a file job knows these two; a broadcast into a third language is not redone as one
     if not head or head.get("kind") != "cast" or head.get("target", other.get(head.get("direction"))) != other.get(head.get("direction")) \
-            or not os.path.isfile(os.path.join(folder, "meta.json")) or not os.path.isfile(sound):
-        return None
+            or not os.path.isfile(sound) or (_json(os.path.join(folder, "meta.json")) or {"turned": True}).get("turned"):
+        return None   # also a record whose direction changed half-way: a file job hears one language
     size = os.path.getsize(sound)
     if not room(size, shutil.disk_usage(root).free if free is None else free):
         return None

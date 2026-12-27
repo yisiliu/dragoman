@@ -29,7 +29,7 @@ from urllib.parse import quote, urlparse
 
 import numpy as np
 
-from dragoman.broadcast import OVER, PAGE, Hub, attend, join_code, key_ok, more_files, seats_for
+from dragoman.broadcast import CHANNELS, OVER, PAGE, Hub, attend, command, join_code, key_ok, more_files, seats_for
 
 PORT = 8781     # tried first; any free one otherwise - the address shown carries the one in use
 LIMIT = 200     # listeners
@@ -75,6 +75,9 @@ class Room:
         self._pump = None
         self.seats = None    # rtc.Seats, where aiortc is installed
         self.record = None   # castrecord.Record, when the host keeps a record of the broadcast
+        self.stage = None    # what the host set for the hall's screen: {"both", "size"}; None leaves each screen its own choice
+        self._changing = None
+        self._closing = False
 
     @property
     def address(self):
@@ -82,11 +85,64 @@ class Room:
 
     def access(self):
         """For the host's page only: this carries the key."""
-        return {"address": self.address, "qr": join_code(self.address)[0],
-                "direction": self.li.direction, "target": self.li.target}
+        return {"address": self.address, "qr": join_code(self.address)[0], "stage_address": self.address + "&stage",
+                "direction": self.li.direction, "target": self.li.target, "stage": self.stage}
+
+    def heading(self):
+        return {"kind": "heading", "direction": self.li.direction, "target": self.li.target, "stage": self.stage}
+
+    def census(self):
+        """How many listen to what. A phone on WebRTC has its socket on "none" (the sound does not go
+        through it) and its real choice on its seat; one whose screen is locked has only the seat."""
+        by = self.hub.census()
+        for seat in (self.seats.all.values() if self.seats else ()):
+            by[seat.channel if seat.channel in CHANNELS else "interp"] += 1
+            if seat.ws is not None:
+                by["none"] -= 1
+        return by
+
+    def said(self, msg):
+        """A text message from the host's page. -> "stop" when it ends the broadcast; everything
+        else is done here: CANCEL (drop what has not been said yet), DIRECTION zh (the listeners'
+        pages are told), {"set": "stage", ...} (the hall's screen)."""
+        if msg == "STOP":
+            return "stop"
+        if self._closing or self.li is None:   # what was still on its way when another page ended the broadcast
+            return None
+        words = msg.split()
+        if words == ["CANCEL"]:
+            self.li.cancel()
+        elif len(words) == 2 and words[0] == "DIRECTION":
+            from dragoman.langs import choices
+            if words[1] in choices() and not (self._changing and not self._changing.done()):   # one at a time
+                self._changing = asyncio.ensure_future(self._switch(words[1]))
+        else:
+            asked = command(msg)
+            if asked and asked[0] == "stage":
+                self.stage = asked[1]
+                self.hub.notify(self.heading())
+
+    async def _switch(self, direction):
+        """Off the loop: the recognizer takes 1-3 s to change, and the sound that comes meanwhile is dropped by feed()."""
+        li, rec = self.li, self.record
+        before = (li.direction, li.target)
+        mark = rec and rec.mark()
+        try:
+            await asyncio.to_thread(li.switch, direction)
+            if rec and (li.direction, li.target) != before:
+                rec.turned(mark)
+        except Exception as e:   # its recognizer is not installed: the broadcast goes on as it was
+            payload = json.dumps({"kind": "error", "text": str(e)}, ensure_ascii=False)
+            for listener in self.hub.listeners:
+                if listener.channel == "host":
+                    listener.put_text(payload)
+            return
+        if self.li is li:
+            self.hub.notify(self.heading())
 
     def stats(self):
-        return {"kind": "stats", "listeners": sum(self.hub.census().values()) + self._detached(),
+        by = self.census()
+        return {"kind": "stats", "listeners": sum(by.values()), "by": by,
                 "rtc": self.seats.connected() if self.seats else 0, "queued": round(self.li.backlog(), 1),
                 "slow": bool(getattr(self.li, "slow", False))}   # the voice is behind: for the host, the listeners are not told
 
@@ -108,7 +164,7 @@ class Room:
         self.hub.pcm("source", pcm)
 
     def hello(self, sid=None, after=None):
-        return json.dumps({"kind": "hello", "direction": self.li.direction, "target": self.li.target, "stage": None,
+        return json.dumps({"kind": "hello", "direction": self.li.direction, "target": self.li.target, "stage": self.stage,
                            "recent": self.hub.recent(after), "rates": {"interp": SR_OUT, "source": SR_IN},
                            "rtc": bool(self.seats), "sid": sid}, ensure_ascii=False)
 
@@ -130,8 +186,11 @@ class Room:
         self._pump = asyncio.ensure_future(self._play())
 
     async def close(self):
+        self._closing = True   # nothing starts a change of direction from here on
         if self._pump:
             self._pump.cancel()
+        if self._changing:
+            await asyncio.gather(self._changing, return_exceptions=True)   # closing a recognizer that is being changed
         if self.seats:
             await self.seats.close()
         if self.server:

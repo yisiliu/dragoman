@@ -37,6 +37,8 @@ class FakeInterpreter:
 
 
 class EndTest(unittest.TestCase):
+    tap = None
+
     def run_client(self, client, wait_ready=True):
         import websockets
         FakeInterpreter.made.clear()
@@ -46,7 +48,7 @@ class EndTest(unittest.TestCase):
 
         async def handler(ws):
             stuck.append(asyncio.current_task())
-            await ws_server.session(ws, "en", "mono", None, None, None, "pool")
+            await ws_server.session(ws, "en", "mono", None, None, None, "pool", tap=self.tap)
             ended.append(True)
 
         async def go():
@@ -121,6 +123,33 @@ class EndTest(unittest.TestCase):
             ended, closed = self.run_client(self.texts_until_closed(got))
         self.assertEqual((ended, closed), (True, [False]))
         self.assertIn({"kind": "error", "text": "the recognizer process died"}, got)
+
+    def test_a_session_that_is_kept_hands_over_what_came_in_what_was_said_and_the_text(self):
+        class Tap:
+            def __init__(self):
+                self.fed = self.said = 0
+                self.texts = []
+
+            def source(self, pcm):
+                self.fed += len(pcm)
+
+            def interp(self, pcm):
+                assert pcm.ndim == 1
+                self.said += len(pcm)
+
+            def text(self, ev):
+                self.texts.append(ev["kind"])
+
+        async def client(ws):
+            await ws.send(b"\0\0" * 1600)
+            for kind in ("final", "pace"):
+                FakeInterpreter.made[0].on_text({"kind": kind, "text": "x", "slow": True})
+            await asyncio.sleep(0.3)
+
+        tap = self.tap = Tap()
+        self.run_client(client)
+        self.assertEqual((tap.fed, tap.texts), (1600, ["final"]))   # how fast the voice goes is not what was said
+        self.assertGreater(tap.said, 0)
 
 
 if __name__ == "__main__":

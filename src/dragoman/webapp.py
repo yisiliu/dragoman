@@ -94,14 +94,15 @@ def idle_expired(phase, clients, idle_since, now, limit=IDLE, busy=None):
 
 
 class State:
-    """Where the service is. `on_change` gets the snapshot on every change of phase."""
+    """Where the service is. `on_change` gets the snapshot whenever anything in it changes;
+    `on_phase` gets the phase, and only when the phase does."""
 
-    def __init__(self, on_change=lambda snap: None):
+    def __init__(self, on_change=lambda snap: None, on_phase=lambda phase: None):
         self.phase, self.error, self.plan, self.last = "need-setup", None, None, None
         self.failed_at = None   # "setup" | "translation"
         self.missing = self.free = 0
         self.files = dict(busy=None, job=None, files=[], file_ready=False, cast=None, export=None, glossaries=[])   # see tell()
-        self.on_change = on_change
+        self.on_change, self.on_phase = on_change, on_phase
 
     def snapshot(self):
         return dict(kind="state", phase=self.phase, missing_bytes=self.missing, free_bytes=self.free,
@@ -122,6 +123,7 @@ class State:
     def _go(self, phase, error=None):
         self.phase, self.error = phase, error
         self.on_change(self.snapshot())
+        self.on_phase(phase)
         return True
 
     def begin(self, report, missing_bytes, free_bytes):
@@ -245,12 +247,11 @@ def serve(port=PORT, idle=IDLE):
                 tail = log_tail(mt_server.log_file())
                 state.mt_failed(str(e) + (f"\n\n{mt_server.log_file()}:\n{tail}" if tail else ""))
 
-        def changed(snap):
-            broadcast(snap)
-            if snap["phase"] == "starting":
+        def entered(phase):
+            if phase == "starting":
                 loop.call_soon(spawn, load())
 
-        state = State(changed)
+        state = State(lambda snap: broadcast(snap), entered)
 
         async def run_setup():
             try:
@@ -449,12 +450,30 @@ def serve(port=PORT, idle=IDLE):
                 return await refuse(ws, taken())
             box["live"] = ws
             box["busy"] = "live"
+            rec = None
             try:
                 busy("live")
-                await ws_server.session(ws, p["direction"], p["layout"], None, None, terms, p["voices"])
+                if "record=1" in urlparse(ws.request.path).query.split("&"):   # kept like a broadcast's: an entry of the file list
+                    from dragoman import castrecord
+                    when, (source, target) = time.strftime("%m-%d %H:%M"), pair(p["direction"])
+                    rec = castrecord.Record(jobs.new(root)[1], t(f"同传 {when}", f"Interpretation {when}"), source, target)
+                    jobs.keep_terms(rec.folder, glossaries.pairs(terms or [], source, target))   # for jobs.again
+                await ws_server.session(ws, p["direction"], p["layout"], None, None, terms, p["voices"], tap=rec)
             finally:
                 box["live"] = None
+                if rec:
+                    busy("keep")   # an hour's sound takes a while to pack: the page says what it is waiting for
+                    await keep_record(rec)
                 busy(None)
+
+        async def keep_record(rec):
+            """A session's record becomes an entry of the file list; nothing is left of one in which nothing was said."""
+            from dragoman import castrecord
+            rec.close()
+            try:
+                await asyncio.to_thread(castrecord.finish, rec.folder)
+            except Exception as e:   # the sound and the text stay in the folder; the next start tries again
+                print(f">>> the session's record was not finished: {e}", flush=True)
 
         async def glossary_of(ws):
             """-> (the glossary the request names or None, whether it was refused)."""
@@ -512,10 +531,11 @@ def serve(port=PORT, idle=IDLE):
             """Why the one slot is not free, in words."""
             return {"room": t("正在广播。停止广播后再开始。", "A broadcast is running. Stop it first."),
                     "live": t("已经有一路同传在进行（另一个标签页？）。", "An interpretation is already running (another tab?)."),
-                    "extract": t("正在从材料里找术语，做完再开始。", "Terms are being looked for in the materials; start when that is done.")
+                    "extract": t("正在从材料里找术语，做完再开始。", "Terms are being looked for in the materials; start when that is done."),
+                    "keep": t("正在保存刚才那一场的记录，马上就好。", "The record of the session just ended is being saved. One moment.")
                     }.get(box["busy"], t("正在翻译一个文件，做完再开始。", "A file is being interpreted; start when it is done."))
 
-        async def open_room(direction, record=True, terms=None):
+        async def open_room(direction, record=True, terms=None, voices="pool"):
             from dragoman.api import LiveInterpreter
             from dragoman.broadcast import lan_address
             at = os.environ.get("DRAGOMAN_ROOM_HOST") or await asyncio.to_thread(lan_address)   # the variable: tests, offline
@@ -530,7 +550,7 @@ def serve(port=PORT, idle=IDLE):
                 if room.record:
                     room.record.text(ev)
                 loop.call_soon_threadsafe(room.hub.text, ev)
-            li = LiveInterpreter(direction, layout="mono", voices="pool", on_text=heard, glossary=terms)
+            li = LiveInterpreter(direction, layout="mono", voices=voices, on_text=heard, glossary=terms)
             try:   # a start that fails half-way has already loaded the voice
                 await asyncio.to_thread(li.start)
                 room.li = li
@@ -567,12 +587,7 @@ def serve(port=PORT, idle=IDLE):
             await room.close()
             rec, room.record = room.record, None
             if rec:
-                from dragoman import castrecord
-                rec.close()
-                try:
-                    await asyncio.to_thread(castrecord.finish, rec.folder)
-                except Exception as e:   # the sound and the text stay in the folder; the next start tries again
-                    print(f">>> the broadcast's record was not finished: {e}", flush=True)
+                await keep_record(rec)
             state.files["cast"] = None
             busy(None)
 
@@ -585,7 +600,7 @@ def serve(port=PORT, idle=IDLE):
         async def cast(ws):
             """WS /room?direction=..: the host's page brings the microphone (16 kHz int16) and gets back
             {"kind": "ready", "address", "qr", ...}, then text events and {"kind": "stats"} twice a
-            second - no audio: the host does not listen. "STOP" ends the broadcast; a connection that
+            second - no audio: the host does not listen. "STOP" ends the broadcast (and see Room.said); a connection that
             just closes leaves it waiting (rooms.GRACE) for a page to connect again."""
             if state.phase != "ready":
                 return await refuse(ws, t("还没准备好。", "Not ready yet."))
@@ -608,7 +623,7 @@ def serve(port=PORT, idle=IDLE):
                 box["busy"], box["cast"] = "room", ws   # before any await
                 try:
                     busy("room")
-                    room = box["room"] = await open_room(p["direction"], "record=0" not in urlparse(ws.request.path).query.split("&"), named and named["terms"])
+                    room = box["room"] = await open_room(p["direction"], "record=0" not in urlparse(ws.request.path).query.split("&"), named and named["terms"], p["voices"])
                     room.glossary = named and named["id"]
                 except Exception as e:
                     box["cast"] = None
@@ -643,7 +658,7 @@ def serve(port=PORT, idle=IDLE):
                             await tell(ws, json.dumps({"kind": "error", "text": str(e)}, ensure_ascii=False))
                             stop = True
                             break
-                    elif msg == "STOP":
+                    elif room.said(msg) == "stop":   # the rest it does itself: skip to now, another direction, the hall's screen
                         stop = True
                         break
             except websockets.ConnectionClosed:
