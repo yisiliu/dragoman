@@ -3,7 +3,7 @@ import unittest
 
 import numpy as np
 
-from dragoman.broadcast import Hub, is_loopback, key_ok, ulaw_decode, ulaw_encode
+from dragoman.broadcast import Hub, is_loopback, key_ok, lan_choices, ulaw_decode, ulaw_encode
 
 
 class UlawTest(unittest.TestCase):
@@ -20,6 +20,24 @@ class UlawTest(unittest.TestCase):
         x = (0.004 * np.sin(2 * np.pi * 220 * np.arange(2400) / 24000)).astype(np.float32)
         y = ulaw_decode(ulaw_encode(x))
         self.assertGreater(10 * np.log10((x ** 2).mean() / ((x - y) ** 2).mean()), 20)
+
+
+class LanChoicesTest(unittest.TestCase):
+    WIFI, VPN = ("en0", "192.168.1.240"), ("utun4", "198.18.0.1")
+
+    def test_a_vpn_that_took_the_default_route_is_not_where_the_listeners_are(self):
+        self.assertEqual(lan_choices([("lo0", "127.0.0.1"), self.VPN, self.WIFI], "198.18.0.1"), ["192.168.1.240"])
+
+    def test_the_interface_the_route_picks_comes_first(self):
+        both = [self.WIFI, ("en7", "10.0.0.5")]
+        self.assertEqual(lan_choices(both, "10.0.0.5"), ["10.0.0.5", "192.168.1.240"])
+        self.assertEqual(lan_choices(both, "198.18.0.1"), ["192.168.1.240", "10.0.0.5"])
+
+    def test_a_shared_connection_comes_after_the_network_itself(self):
+        self.assertEqual(lan_choices([("bridge100", "192.168.2.1"), self.WIFI], None), ["192.168.1.240", "192.168.2.1"])
+
+    def test_an_address_nobody_can_reach_is_no_choice(self):
+        self.assertEqual(lan_choices([("en0", "169.254.3.4"), ("en5", "198.19.255.1"), ("lo0", "127.0.0.1"), self.VPN], "198.18.0.1"), [])
 
 
 class AccessTest(unittest.TestCase):

@@ -337,15 +337,40 @@ def key_ok(query, key):
     return hmac.compare_digest(given.encode(), key.encode())
 
 
-def lan_address():
+def lan_choices(interfaces, routed):
+    """The addresses listeners on the same network can reach, the likeliest first. interfaces:
+    (name, IPv4 address); routed: the address the default route leaves from. A VPN that takes over
+    all traffic owns that route, on an interface (utun*) no phone can reach: only the network cards
+    (en*) and a connection this Mac shares (bridge*) count."""
+    import ipaddress
+    fake = ipaddress.ip_network("198.18.0.0/15")   # what Clash and the like number their interface from
+    found = []
+    for name, ip in interfaces:
+        at = ipaddress.ip_address(ip)
+        if name.startswith(("en", "bridge")) and not (at.is_loopback or at.is_link_local or at in fake):
+            found.append((ip != routed, name.startswith("bridge"), ip))
+    return [ip for _, _, ip in sorted(found, key=lambda f: f[:2])]
+
+
+def lan_addresses():
+    """This computer's addresses on the local network, the likeliest first; [] when it is on none."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("10.255.255.255", 1))   # no packet is sent: this only picks the outgoing interface
-        return s.getsockname()[0]
+        routed = s.getsockname()[0]
     except OSError:
-        return "127.0.0.1"
+        routed = None
     finally:
         s.close()
+    try:
+        import ifaddr   # comes with aiortc
+    except ImportError:   # an install from before aiortc was a dependency
+        return [routed] if routed else []
+    return lan_choices([(a.name, i.ip) for a in ifaddr.get_adapters() for i in a.ips if i.is_IPv4], routed)
+
+
+def lan_address():
+    return (lan_addresses() or ["127.0.0.1"])[0]
 
 
 def serve(host, port, direction=None, input_device=None, voices=None, glossary=None, clone_audio=None,
@@ -394,8 +419,8 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
         told = loop.create_future()
         loop.add_signal_handler(signal.SIGTERM, lambda: told.done() or told.set_result(None))
 
-        def address():
-            return f"http://{shown}:{port}/{'?key=' + quote(st.key) if st.key else ''}"
+        def address(at=shown):
+            return f"http://{at}:{port}/{'?key=' + quote(st.key) if st.key else ''}"
 
         def stage_address():
             return f"http://127.0.0.1:{port}/?{'key=' + quote(st.key) + '&' if st.key else ''}stage"
@@ -690,6 +715,9 @@ def serve(host, port, direction=None, input_device=None, voices=None, glossary=N
         async with websockets.serve(handler, host, port, process_request=http, max_size=None):
             print(join_code(address())[1], end="")
             print(t(f">>> 听众打开  {address()}   （同一局域网）", f">>> listeners open  {address()}   (same local network)"), flush=True)
+            for other in lan_addresses()[1:] if host in ("0.0.0.0", "") else ():
+                print(t(f">>> 或者（听众连的是另一个网络时）  {address(other)}",
+                        f">>> or, for listeners on this computer's other network,  {address(other)}"), flush=True)
             print(t(f">>> 会场大屏字幕  {stage_address()}", f">>> subtitles for the hall's screen  {stage_address()}"), flush=True)
             print(t(f">>> 主持人页面（设置都在这里）  http://127.0.0.1:{port}/host",
                     f">>> the host's page (all the settings)  http://127.0.0.1:{port}/host"), flush=True)
