@@ -26,7 +26,7 @@ dragoman — 本地同声传译（Apple Silicon，全部模型本地运行）。
   file    离线同传：音频文件进，时间轴对齐的译文语音 + SRT 字幕出
   serve   把实时同传开成本地 WebSocket 服务
   broadcast  会议广播：一路音源做同传，局域网里的人打开网页收听、看字幕
-  setup   下载模型和 llama.cpp（约 27 GB，可断点续传）
+  setup   下载模型和 llama.cpp（约 27 GB，DRAGOMAN_SIZE=small 约 12 GB；可断点续传）
   check   环境自检：模型、llama.cpp、Python 包、翻译 server
   stop    关掉后台的翻译 server（它在 dragoman 退出后默认留着，下次启动才快）
 
@@ -41,7 +41,7 @@ Commands:
   file    a recording in; interpreted speech aligned to its timeline, and SRT subtitles, out
   serve   live interpretation as a local WebSocket service
   broadcast  one interpretation for a room: people on the local network open a page to listen and read
-  setup   download the models and llama.cpp (about 27 GB, resumable)
+  setup   download the models and llama.cpp (about 27 GB, 12 GB with DRAGOMAN_SIZE=small; resumable)
   check   check the environment: models, llama.cpp, Python packages, the translation server
   stop    stop the translation server (it is left running after dragoman exits, so the next start is fast)
 
@@ -396,7 +396,7 @@ def build_parser():
 
 def check_items(exists=os.path.exists, which=shutil.which, has=importlib.util.find_spec):
     """-> [(name, ok, hint)] for everything the tool needs."""
-    from dragoman.config import LIVE_ASR, MODELS, MT_MODEL, TTS_MODEL, TTS_MODEL_PRESET, clone_ref
+    from dragoman.config import LIVE_ASR, MODELS, MT_MODEL, SMALL, TTS_MODEL, TTS_MODEL_PRESET, clone_ref
     from dragoman.langs import LANGS
     from dragoman.profiles import profile
     from dragoman.voices import POOL
@@ -404,15 +404,16 @@ def check_items(exists=os.path.exists, which=shutil.which, has=importlib.util.fi
     llama = os.path.join(MODELS, "tools", "llama-b11064", "llama-server")   # not config.LLAMA_SERVER: setup installs it after import
     voices_dir = os.path.join(os.path.dirname(clone_ref("zh")[0]), "voices")
     langs = "{" + ",".join(LANGS) + "}"
+    mt = "Hy-MT2-7B" if SMALL else "Hy-MT2-30B-A3B"
     items = [
-        (t("翻译模型 Hy-MT2-30B-A3B", "translation model Hy-MT2-30B-A3B"), exists(MT_MODEL), "HF tencent/Hy-MT2-30B-A3B-GGUF → " + MT_MODEL),
+        (t(f"翻译模型 {mt}", f"translation model {mt}"), exists(MT_MODEL), f"HF tencent/{mt}-GGUF → " + MT_MODEL),
         ("llama.cpp ≥ b11064", exists(llama), "github.com/ggml-org/llama.cpp releases b11064 → " + llama),
         (t("实时 ASR·en Nemotron-560ms", "live ASR en Nemotron-560ms"), exists(live_en["asr_dir"]), "HF csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-2026-04-25 → " + live_en["asr_dir"]),
         (t("实时 ASR·zh X-ASR-480ms", "live ASR zh X-ASR-480ms"), exists(live_zh["asr_dir"]), "HF GilgameshWind/X-ASR-zh-en deployment/models/chunk-480ms-model → " + live_zh["asr_dir"]),
         (t("实时 ASR·es Nemotron-3.5-560ms（西班牙语才需要，可选）", "live ASR es Nemotron-3.5-560ms (Spanish only, optional)"),
          exists(LIVE_ASR["es"]), "dragoman setup --lang es → " + LIVE_ASR["es"]),
         (t("离线 ASR R2T2（dragoman file 用）", "file ASR R2T2 (for dragoman file)"), exists(off["asr_dir"]), "HF mlx-community/Confucius4-R2T2-8bit → " + off["asr_dir"]),
-        (t("TTS 克隆模型", "TTS, voice cloning"), exists(TTS_MODEL), "HF mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit → " + TTS_MODEL),
+        (t("TTS 克隆模型", "TTS, voice cloning"), exists(TTS_MODEL), f"HF mlx-community/Qwen3-TTS-12Hz-{'0.6B' if SMALL else '1.7B'}-Base-8bit → " + TTS_MODEL),
         (t("TTS 预置音色（生成 fixtures 用，可选）", "TTS, preset voices (to regenerate the test recordings, optional)"),
          exists(TTS_MODEL_PRESET), "HF mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16 → " + TTS_MODEL_PRESET),
         ("VAD silero", exists(os.path.join(MODELS, "vad", "silero_vad.onnx")), "sherpa-onnx releases → " + os.path.join(MODELS, "vad", "silero_vad.onnx")),

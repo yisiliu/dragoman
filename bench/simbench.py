@@ -162,7 +162,7 @@ class CachedMt:
             json.dump(self.cache, open(self.path, "w"), ensure_ascii=False)
 
 
-def simulate(direction, trace, policy, params, mt, asr_name=None):
+def simulate(direction, trace, policy, params, mt, asr_name=None, slow=1.0):
     """-> [(emit_time, trigger_src_time, text)], [spoken unit: dict(src_start, play, dur, n, backlog)]"""
     from dragoman.controller import Interpreter
     from dragoman.la_policy import LocalAgreement
@@ -181,7 +181,7 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
         start = max(src, busy_until)
         t0 = time.perf_counter()
         utt = fn()
-        took = time.perf_counter() - t0 + getattr(mt, "owed", 0.0)
+        took = (time.perf_counter() - t0 + getattr(mt, "owed", 0.0)) * slow
         if hasattr(mt, "owed"):
             mt.owed = 0.0
         if tick and not utt:
@@ -206,6 +206,7 @@ def simulate(direction, trace, policy, params, mt, asr_name=None):
             mt.translate_prefix = functools.partial(mt.translate_prefix, max_tokens=cfg["max_tokens"])
         speak = (int(cfg.get("speak_min", cfg["speak_units"][0])), int(cfg.get("speak_max", cfg["speak_units"][1])))
         tts = VirtualTts(tgt, max_tempo=cfg.get("tts_max_tempo", PRODUCT["tts_max_tempo"]))
+        tts.first, tts.rtf = tts.first * slow, cfg.get("tts_rtf", tts.rtf) * slow
         at = [0.0]  # when the controller started on the event being handled
         eager = (int(cfg.get("eager_units", cfg["speak_eager"][0])), cfg.get("eager_within", cfg["speak_eager"][1]))
         sess = LaSession(mt, direction, int(cfg["holdback"]), cfg["idle_sec"], speak, cfg.get("min_growth", 0),
@@ -343,6 +344,8 @@ def main():
     ap.add_argument("--by-time", action="store_true", help="attribute output to utterances by the clock, as every run before "
                     "2026-12-14 did, instead of by content (reseg.py)")
     ap.add_argument("--mt-cache", action="store_true", help="reuse recorded MT answers and their timings (CachedMt)")
+    ap.add_argument("--slow", type=float, default=1.0, help="pretend the GPU is this many times slower: every translation call and the "
+                    "virtual voice take this much longer (an estimate of a smaller chip, not a measurement of one)")
     ap.add_argument("--glossary", default=None, help="source<TAB>target file (src/dragoman/glossary.py): record = hotwords for the recognizer, "
                                                      "written to <stem>.<asr>-hot.trace.jsonl; run = terminology for the MT")
     ap.add_argument("--stem", default=None, help="a prepared stream other than FLEURS (termbench.py): bench-data/<stem>.wav/.json")
@@ -377,7 +380,7 @@ def main():
         emitted = [(u["start"] + u["dur"], u["start"] + 0.01,
                     mt.translate_prefix(args.direction, "", "", u["src_raw"], "", True)) for u in manifest]
     else:
-        emitted, units = simulate(args.direction, trace, args.policy, params, mt, args.asr)
+        emitted, units = simulate(args.direction, trace, args.policy, params, mt, args.asr, args.slow)
     if hasattr(mt, "save"):
         mt.save()
     groups = None

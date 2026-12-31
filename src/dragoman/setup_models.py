@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
+from dragoman.config import SMALL
 from dragoman.i18n import t
 
 HF = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
@@ -27,6 +28,7 @@ class Item:
     dev: bool = False           # only needed to regenerate the bundled test recordings
     unpack: str = ""            # the single file is an archive: extract into this folder, then drop it
     provides: tuple = ()        # paths the item yields; defaults to its files
+    small: object = None        # True: only for DRAGOMAN_SIZE=small; False: only without it; None: for both
     langs: tuple = ()           # only these languages need it (setup --lang); empty = everyone does
     rename: tuple = ()          # (folder the archive unpacks to, the name it gets), both under `unpack`
 
@@ -55,7 +57,10 @@ def _qwen_tts(config, index, weights):
 ITEMS = [
     Item("mt", ("翻译 Hy-MT2-30B-A3B（Apache-2.0）", "translation Hy-MT2-30B-A3B (Apache-2.0)"), _hf(
         "tencent/Hy-MT2-30B-A3B-GGUF", "97f607ae45b008a6f46c9c7109bf1ab2dd4c5a43", "mt/hy-mt2-official",
-        [("Hy-MT2-30B-A3B-Q4_K_M.gguf", 18236702880)])),
+        [("Hy-MT2-30B-A3B-Q4_K_M.gguf", 18236702880)]), small=False),
+    Item("mt-small", ("翻译 Hy-MT2-7B（Apache-2.0）", "translation Hy-MT2-7B (Apache-2.0)"), _hf(
+        "tencent/Hy-MT2-7B-GGUF", "0924f827befbb4f3db4cea8a07dc74fa94024662", "mt/hy-mt2-official",
+        [("Hy-MT2-7B-Q4_K_M.gguf", 4624648896)]), small=True),
     Item("llama", ("llama.cpp b11064（MIT）", "llama.cpp b11064 (MIT)"),
          [("https://github.com/ggml-org/llama.cpp/releases/download/b11064/llama-b11064-bin-macos-arm64.tar.gz",
            "tools/llama-b11064-bin-macos-arm64.tar.gz", 11179723)],
@@ -79,7 +84,10 @@ ITEMS = [
          ("tokenizer_config.json", 12487), ("vocab.json", 2776833)])),
     Item("tts", ("TTS Qwen3-TTS Base（克隆音色；Apache-2.0）", "TTS Qwen3-TTS Base (voice cloning; Apache-2.0)"), _hf(
         "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit", "e7dd0585652209fa0d7783659aad4e8a324de11c", "tts",
-        _qwen_tts(5522, 78070, 2417320525))),
+        _qwen_tts(5522, 78070, 2417320525)), small=False),
+    Item("tts-small", ("TTS Qwen3-TTS Base 0.6B（克隆音色；Apache-2.0）", "TTS Qwen3-TTS Base 0.6B (voice cloning; Apache-2.0)"), _hf(
+        "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit", "50f45ef0047cde7e84c2ef04326acb8ada2436a7", "tts-0.6b",
+        _qwen_tts(5522, 77731, 1304461214)), small=True),
     Item("vad", ("VAD silero（MIT）", "VAD silero (MIT)"), [(f"{SHERPA}/asr-models/silero_vad.onnx", "vad/silero_vad.onnx", 643854)]),
     Item("spk", ("说话人模型 CAM++（Apache-2.0）", "speaker model CAM++ (Apache-2.0)"),
          [(f"{SHERPA}/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
@@ -96,8 +104,8 @@ ITEMS = [
 ]
 
 
-def select(dev, langs=()):
-    return [it for it in ITEMS if (dev or not it.dev) and (not it.langs or set(it.langs) & set(langs))]
+def select(dev, langs=(), small=SMALL):
+    return [it for it in ITEMS if (dev or not it.dev) and it.small in (None, small) and (not it.langs or set(it.langs) & set(langs))]
 
 
 class Failed(SystemExit):

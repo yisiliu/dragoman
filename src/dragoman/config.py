@@ -15,13 +15,19 @@ def models_dir(env=os.environ, exists=os.path.exists, home=os.path.expanduser("~
 
 
 MODELS = models_dir()
-TTS_MODEL = f"{MODELS}/tts"          # Qwen3-TTS Base: cloned voice (needs a reference)
+# DRAGOMAN_SIZE=small: the models for a Mac with 16 GB (a 7B translator and a 0.6B voice instead of 30B-A3B and
+# 1.7B; the recognizers are the same). About 12 GB instead of 27; numbers in docs/TECH-STACK.md, 2026-12-31.
+SIZE = os.environ.get("DRAGOMAN_SIZE") or ""
+if SIZE not in ("", "small"):   # a typo would otherwise fetch and load the 27 GB set
+    raise SystemExit(f"DRAGOMAN_SIZE={SIZE}: only \"small\" is known; leave it unset for the standard models")
+SMALL = SIZE == "small"
+TTS_MODEL = f"{MODELS}/tts-0.6b" if SMALL else f"{MODELS}/tts"   # Qwen3-TTS Base: cloned voice (needs a reference)
 TTS_MODEL_PRESET = f"{MODELS}/tts-cv"  # CustomVoice: preset voices, no reference
 # MT: Hy-MT2 (Tencent, Apache-2.0, official GGUF). LocalAgreement calls MT on every ASR update,
 # so per-call cost decides the lag. 30B-A3B (MoE, 3B active): 0.23s per call and the best
 # translations (LLM-judge on gold transcripts 99.0 zh / 97.5 en; the 7B 93.8 / 96.8 at 0.3s,
 # the 1.8B 0.09s but it invents predicates). Qwen3.5-35B-A3B: 0.4-1.0s.
-MT_MODEL = f"{MODELS}/mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf"
+MT_MODEL = f"{MODELS}/mt/hy-mt2-official/" + ("Hy-MT2-7B-Q4_K_M.gguf" if SMALL else "Hy-MT2-30B-A3B-Q4_K_M.gguf")
 # its hy_v3 architecture needs llama.cpp >= b11064; brew's b8230 cannot load it
 _LLAMA_BUILD = f"{MODELS}/tools/llama-b11064/llama-server"
 

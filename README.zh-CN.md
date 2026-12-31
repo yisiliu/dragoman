@@ -49,11 +49,28 @@
 
 ## 环境要求
 
-- Apple Silicon 的 Mac（用到 MLX）。开发和测量都在 M3 Max / 128 GB 上做，更小的机器没测过。光翻译模型就有 17 GB。
+- Apple Silicon 的 Mac（用到 MLX），macOS 14 或更新。模型有两套：
+
+  | | 标准 | 小号（`DRAGOMAN_SIZE=small`） |
+  |---|---|---|
+  | 适合的内存 | 48 GB 以上；32 GB 很紧 | 24 GB；16 GB 很紧 |
+  | **同传时占的内存**，英→中 / 中→英 | **26.7 / 26.0 GB** | **12.3 / 11.2 GB** |
+  | – 翻译（llama-server） | 18.8 GB，Hy-MT2 30B-A3B Q4 | 5.3 GB，Hy-MT2 7B Q4 |
+  | – 语音合成 | 5.1 GB，Qwen3-TTS 1.7B 8-bit | 4.0 GB，Qwen3-TTS 0.6B 8-bit |
+  | – 识别，英文 / 中文 | 2.8 / 1.8 GB | 同左 |
+  | 要下载的模型 | 27 GB | 12.3 GB |
+  | CPU | 约 2 个核 | 约 2 个核 |
+  | GPU（M3 Max，40 核），英→中 | 占用约 32% | 占用约 34% |
+  | 网络 | 模型下完后不需要 | 不需要 |
+
+  - 数字是 `bench.py` 每个方向跑一次时各进程的峰值，2026-12-31，在 **M3 Max / 128 GB 上量的，这也是唯一量过的机器**（用 `bench/memwatch.py` 可以重测）。"适合的内存"是由此推算的，没在那些机器上试过：系统和浏览器另外还要几 GB。
+  - **小号的质量可能略差。** 大模型评审（满分 100）里，它的翻译英→中低 3.5 分（95% 区间 −9.5 到 +2.5），中→英低 4.8 分（−11.8 到 +1.0）；每个方向只有 30 句，还下不了定论。配音和参考音的相似度测下来与大号相当，但还没有人听过。
+  - **小号省的是内存，不省 GPU。** 它不比标准那套快，在慢的 GPU 上反而更慢。两套都没在小芯片上量过。仿真里让每次翻译和配音都慢 4 倍（我们对基础款 M 芯片的估计），小号的译文比讲者晚 4.7–5.3 秒，标准的晚 3.4–4.2 秒，而在 M3 Max 上两套都是 2.2–2.9 秒；出声晚 9–11 秒，M3 Max 上是 4–6 秒。也可能根本跟不上：40 核 GPU 的三分之一，比 10 核 GPU 的全部还多。如果你在这样的机器上跑了，欢迎告诉我们 `bench.py` 打印的结果。
+  - 每条命令都要带上这个变量，包括 `dragoman setup`：`export DRAGOMAN_SIZE=small`。`install.sh` 装的 App 目前用标准那套。
 - Python 3.12。`pip install -e .` 会装好钉了版本的依赖（`pyproject.toml`）和 `dragoman` 命令。
 - llama.cpp 的 b11064 版本（旧版本会报 `unknown model architecture: 'hy_v3'`）。`dragoman setup` 会下载它。
 - Node.js，只有扩展的测试需要。
-- 模型，共 27 GB，用 `dragoman setup` 下载：
+- 模型，共 27 GB（小号 12.3 GB），用 `dragoman setup` 下载：
   - 每个文件都从固定的提交下载，中断后重跑会续传，已经存在的文件不会被覆盖。`dragoman setup --list` 只列出还缺什么，不下载。
   - `HF_ENDPOINT=https://hf-mirror.com` 可以换成 Hugging Face 镜像。
   - CustomVoice TTS（4.5 GB）只用来重新生成测试录音，加 `--dev` 才下载。

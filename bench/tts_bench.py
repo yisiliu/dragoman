@@ -100,12 +100,17 @@ def main():
                          "similarity is still scored against the recording as it is")
     ap.add_argument("--tempo", type=float, default=1.0, help="time-stretch every segment (the backlog stretch at full)")
     ap.add_argument("--join", type=int, default=1, help="say this many units as one piece (config tts_join, when the voice is behind)")
+    ap.add_argument("--model", default=TTS_MODEL, help="folder of another Qwen3-TTS Base model")
+    ap.add_argument("--cache-gb", type=float, default=None, help="MLX's buffer cache held to this much (its default: no limit to speak of)")
     args = ap.parse_args()
     ref, ref_text = (args.ref, args.ref_text) if args.ref else clone_ref(args.target)
     os.makedirs(OUT, exist_ok=True)
     import jiwer
     import mlx.core as mx
 
+    from memwatch import GB, usage
+    if args.cache_gb is not None:
+        mx.set_cache_limit(int(args.cache_gb * GB))
     verifier = Verifier()
     ref_pcm, ref_sr = sf.read(ref, dtype="float32")
     if ref_pcm.ndim > 1:
@@ -125,7 +130,7 @@ def main():
     for name, (kw, with_text, seeded) in SETUPS.items():
         if args.only and not any(o in name for o in args.only):
             continue
-        tts = InProcessTTS(TTS_MODEL, clone_audio=ref, clone_text=ref_text if with_text else None,
+        tts = InProcessTTS(args.model, clone_audio=ref, clone_text=ref_text if with_text else None,
                            temperature=0.2, ref_max_tempo=args.ref_max_tempo, **kw)
         ref_own = np.array(tts.model.extract_speaker_embedding(
             mx.array(resample_poly(ref_pcm, 24000, ref_sr).astype(np.float32)), 24000))
@@ -155,6 +160,8 @@ def main():
         print(f"{name:22s} {statistics.mean(sims):8.3f} {min(sims):6.3f} {statistics.pstdev(sims):7.3f} "
               f"{slope(sims):+8.4f} {statistics.mean(pair):9.3f} {statistics.mean(owns):8.3f} {100 * err:5.1f}% "
               f"{statistics.median(firsts):9.2f}s {synth_s / audio_s:5.2f} {audio_s:5.1f}s", flush=True)
+        print(f"{'':22s} memory: process {usage(os.getpid()).footprint / GB:.2f} GB; MLX in use at most {mx.get_peak_memory() / GB:.2f} GB, "
+              f"cached now {mx.get_cache_memory() / GB:.2f} GB", flush=True)
         del tts
     json.dump(rows, open(os.path.join(OUT, f"{args.tag}.{args.target}.json"), "w"), indent=1)
     print(f"\naudio per setup -> {OUT}/")

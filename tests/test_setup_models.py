@@ -42,6 +42,19 @@ class ManifestTest(unittest.TestCase):
         extra = {it.key for it in sm.select(dev=True)} - {it.key for it in sm.select(dev=False)}
         self.assertEqual(extra, {"tts-cv"})
 
+    def test_the_small_set_is_what_the_small_config_asks_for(self):
+        """In a child process: config reads DRAGOMAN_SIZE when it is imported."""
+        import subprocess
+        import sys
+        code = ("import os\nfrom dragoman import config as c, setup_models as sm\nfrom dragoman.cli import check_items\n"
+                "have = {os.path.join(c.MODELS, rel) for it in sm.select(dev=False) for rel in it.provides}\n"
+                "seen = lambda p: not p.startswith(c.MODELS) or any(h == p or h.startswith(p + '/') for h in have)\n"
+                "print([h for n, ok, h in check_items(exists=seen, which=str, has=lambda m: 1) if not ok and '可选' not in n])\n"
+                "print(os.path.basename(c.MT_MODEL), os.path.basename(c.TTS_MODEL), c.MT_MODEL in have)")
+        out = subprocess.run([sys.executable, "-c", code], env=dict(os.environ, DRAGOMAN_SIZE="small"), capture_output=True, text=True)
+        self.assertEqual(out.stdout.splitlines(), ["[]", "Hy-MT2-7B-Q4_K_M.gguf tts-0.6b True"], out.stderr)
+        self.assertLess(sum(size for it in sm.select(False, small=True) for _, _, size in it.files), 12.5e9)
+
     def test_huggingface_urls_are_pinned_to_a_commit(self):
         for it in sm.ITEMS:
             for url, _, _ in it.files:

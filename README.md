@@ -49,20 +49,28 @@ All numbers below were measured on one M3 Max (128 GB), plugged in. `docs/TECH-S
 
 ## Requirements
 
-- A Mac with Apple Silicon (MLX), by memory and chip:
+- A Mac with Apple Silicon (MLX), macOS 14 or later. There are two sets of models:
 
-  | | Chip | Memory | Free disk | Status |
-  |---|---|---|---|---|
-  | Minimum | any Apple Silicon | 32 GB | 30 GB | worked out from the memory it uses; **not tested** |
-  | Recommended | M3 Max or a newer Max / Ultra | 48 GB or more | 30 GB | same chip class as the measurements; only 128 GB was tested |
-  | Measured | M3 Max (16 cores) | 128 GB | | every number in this repository |
+  | | Standard | Small (`DRAGOMAN_SIZE=small`) |
+  |---|---|---|
+  | For a Mac with | 48 GB or more; 32 GB is tight | 24 GB; 16 GB is tight |
+  | **Memory while interpreting**, English → Chinese / Chinese → English | **26.7 / 26.0 GB** | **12.3 / 11.2 GB** |
+  | – translation (llama-server) | 18.8 GB, Hy-MT2 30B-A3B Q4 | 5.3 GB, Hy-MT2 7B Q4 |
+  | – speech synthesis | 5.1 GB, Qwen3-TTS 1.7B 8-bit | 4.0 GB, Qwen3-TTS 0.6B 8-bit |
+  | – recognition, English / Chinese | 2.8 / 1.8 GB | the same models |
+  | Models to download | 27 GB | 12.3 GB |
+  | CPU | about 2 cores | about 2 cores |
+  | GPU (M3 Max, 40 cores), English → Chinese | about 32% busy | about 34% busy |
+  | Network | none once the models are there | none |
 
-  - Memory while interpreting is about 24 GB: translation server 18 GB (Hy-MT2 30B-A3B, Q4_K_M, all layers on the GPU), speech synthesis 3.6 GB (Qwen3-TTS 1.7B, 8-bit), recognition 2.2 GB (Nemotron 0.6B, fp32; the Chinese recognizer is 0.6 GB on disk). One run, `bench.py` English → Chinese, 2026-12-13; the 18 GB is an earlier measurement. A 24 GB Mac cannot hold it; 32 GB leaves about 8 GB for everything else.
-  - Speed is the open question below a Max chip. The translation model is called on every recognizer update (about twice a second) and takes 0.1–0.23 s a call on the M3 Max; recognition runs on the CPU and is not the limit. A chip with a smaller GPU will fall further behind the speaker, by an amount nobody has measured. If you run it on one, `bench.py` prints the delay and whether the backlog grows.
+  - Peak of each process during one run per direction of `bench.py`, on an **M3 Max with 128 GB, the only machine measured**, 2026-12-31 (`bench/memwatch.py` repeats it). Which Mac each set is for is worked out from these numbers, not tested: macOS and a browser need several GB besides.
+  - **The small set is probably a little worse.** An LLM judge gives its translator 3.5 points out of 100 less (English → Chinese, 95% interval −9.5 to +2.5) and 4.8 less (Chinese → English, −11.8 to +1.0): 30 sentences each, too few to settle it. Its voice was as close to the reference voice as the larger one by measurement; nobody has listened to it yet.
+  - **The small set saves memory, not GPU.** It is no faster than the standard one, and on a slow GPU it is slower. Neither has been measured on a smaller chip. In a simulation where every translation call and the voice take four times as long (our guess for a base M-series chip), the translated text is 4.7–5.3 s behind the speaker with the small set and 3.4–4.2 s with the standard one, against 2.2–2.9 s for both on the M3 Max; the voice is 9–11 s behind instead of 4–6 s. It may also not keep up at all: a third of a 40-core GPU is more than the whole of a 10-core one. If you run it on such a Mac, please report what `bench.py` prints.
+  - Set the variable for every command, `dragoman setup` included: `export DRAGOMAN_SIZE=small`. The app that `install.sh` places uses the standard set for now.
 - Python 3.12. `pip install -e .` installs the pinned dependencies (`pyproject.toml`) and the `dragoman` command.
 - llama.cpp build b11064 (older builds fail with `unknown model architecture: 'hy_v3'`). `dragoman setup` downloads it.
 - Node.js, only for the extension's tests.
-- Models, 27 GB in all. `dragoman setup` downloads them:
+- Models, 27 GB in all (12.3 GB for the small set). `dragoman setup` downloads them:
   - It fetches every file from a pinned commit, resumes after an interruption, and never overwrites a file that is already there. `dragoman setup --list` shows what is missing without downloading.
   - `HF_ENDPOINT=https://hf-mirror.com` selects a Hugging Face mirror.
   - The CustomVoice TTS (4.5 GB) is only used to regenerate the test recordings; add `--dev` to get it.

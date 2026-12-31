@@ -168,10 +168,12 @@ llama-server -m <路径>/Qwen3.5-35B-A3B-Q5_K_M.gguf -ngl 99 -c 4096 \
 | 用途 | 放在 | 来源 | 许可证 |
 |---|---|---|---|
 | 翻译 | `mt/hy-mt2-official/Hy-MT2-30B-A3B-Q4_K_M.gguf`（17G）| HF `tencent/Hy-MT2-30B-A3B-GGUF` | Apache-2.0 |
+| 翻译，小号（`DRAGOMAN_SIZE=small`）| `mt/hy-mt2-official/Hy-MT2-7B-Q4_K_M.gguf`（4.6 GB）| HF `tencent/Hy-MT2-7B-GGUF` | Apache-2.0 |
 | llama.cpp（≥ b11064，brew 的 b8230 加载不了 30B）| `tools/llama-b11064/` | github.com/ggml-org/llama.cpp releases，`llama-b11064-bin-macos-arm64.tar.gz` | MIT |
 | 英文 ASR | `asr/nemotron-560ms/`（fp32）| HF `csukuangfj2/sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-2026-04-25` | NVIDIA Open Model License（上游 `nvidia/nemotron-speech-streaming-en-0.6b`；导出版本身没写许可证） |
 | 中文 ASR | `asr/x-asr-480ms/` | HF `GilgameshWind/X-ASR-zh-en` 的 `deployment/models/chunk-480ms-model/` | Apache-2.0（2026-12-11 核对：模型卡写明"This model"为 Apache-2.0；HF 仓库里没有单独的 LICENSE 文件）|
 | TTS（克隆）| `tts/` | HF `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | Apache-2.0 |
+| TTS（克隆），小号 | `tts-0.6b/` | HF `mlx-community/Qwen3-TTS-12Hz-0.6B-Base-8bit` | Apache-2.0 |
 | TTS（预置音色，只用于生成 fixtures）| `tts-cv/` | HF `mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16` | Apache-2.0 |
 | VAD | `vad/silero_vad.onnx` | sherpa-onnx releases | MIT（silero-vad） |
 | 声纹（讲者跟踪：默认的音色池模式要用；另有 `tts_bench.py`）| `spk/campplus_zh_en.onnx` | sherpa-onnx releases `speaker-recongition-models` 的 `3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx`（3D-Speaker 的 CAM++）| Apache-2.0（2026-12-11 按 ModelScope 模型卡和 3D-Speaker 仓库核对）|
@@ -252,6 +254,7 @@ tests/              单测（纯逻辑，不需要模型）
 extension/          Chrome 扩展（标签页声音 → `dragoman serve`）
 bench/              基准和制作脚本，不随包安装
   bench.py          端到端基准（含TTS） simbench.py    策略基准（FLEURS，trace 回放）
+  memwatch.py       一次运行里各进程占多少内存和 CPU   gpuwho.py   GPU 上有谁
   judge.py          LLM 评审            tts_bench.py   克隆音色稳定性
   numbench.py / termbench.py / spkbench.py   数字、术语表、讲者跟踪
   aecbench.py       回声消除对识别的价值（仿真）   fetch_data.py   下载 FLEURS / ACL 60/60

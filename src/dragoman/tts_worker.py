@@ -246,6 +246,10 @@ def _serve(in_q, out_q, model_path, tts_kwargs, cancelled=None, join=1):
         return cancelled is not None and seq <= cancelled.value
 
     try:
+        # MLX keeps freed buffers for reuse without limit: this process peaked at 7.3 GB, 5.2 GB with the cache
+        # held to 0.5 GB, at the same speed (six units, en, one run each, 2026-12-31)
+        import mlx.core as mx
+        mx.set_cache_limit(1 << 29)
         tts = InProcessTTS(model_path, **tts_kwargs)
     except Exception as e:
         out_q.put(("failed", repr(e)))

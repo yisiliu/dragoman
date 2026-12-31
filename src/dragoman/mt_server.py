@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 from dragoman.i18n import t
-from dragoman.config import MT_MODEL, MT_PORT, llama_server
+from dragoman.config import MT_MODEL, MT_PORT, SMALL, llama_server
 
 
 def _file(port, ext):
@@ -63,7 +63,9 @@ def ensure(port=MT_PORT, model=MT_MODEL, serving=serving, log=print):
                            f"{model}. Stop it, or set DRAGOMAN_MT_PORT to a free port.")
     with open(log_file(port), "w") as out:
         proc = subprocess.Popen([llama_server(), "-m", model, "-ngl", "99", "-c", "4096", "-np", "1",
-                                 "--host", "127.0.0.1", "--port", str(port), "--temp", "0"],
+                                 "--host", "127.0.0.1", "--port", str(port), "--temp", "0"]
+                                # its cache of earlier prompts may grow to 8 GB; the 7B was measured without it
+                                + (["--cache-ram", "0"] if SMALL else []),
                                 stdout=out, stderr=subprocess.STDOUT)
     with open(pid_file(port), "w") as f:
         f.write(str(proc.pid))

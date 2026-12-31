@@ -64,7 +64,7 @@ main() {
     die "磁盘空间不够：需要 $need GB，只剩 $free GB，还差 $((need - free)) GB。" "Not enough disk space: $need GB needed, $free GB free, $((need - free)) GB short."
   mem=$(($(/usr/sbin/sysctl -n hw.memsize) / 1073741824))
   [ "$mem" -ge 32 ] ||
-    t "注意：这台电脑内存 $mem GB。Dragoman 只在 32 GB 以上测过，可能跑不动。继续安装。" "Note: this computer has $mem GB of memory. Dragoman was only tested with 32 GB or more and may not run. Going on."
+    t "注意：这台电脑内存 $mem GB。同传时 Dragoman 约占 27 GB，可能跑不动。继续安装。" "Note: this computer has $mem GB of memory. Dragoman takes about 27 GB while interpreting and may not run. Going on."
 
   # the mirror choice of the first install stays until it is turned off
   case "${DRAGOMAN_MIRROR-keep}" in
