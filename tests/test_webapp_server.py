@@ -1,9 +1,11 @@
 """The service for real (no model: an empty models folder), in a child process as it runs."""
 import asyncio
 import http.client
+import http.server
 import json
 import os
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -17,6 +19,14 @@ def free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class ModelServer(http.server.ThreadingHTTPServer):
+    """Without HTTPServer's reverse lookup of its own address: on GitHub's machines that took longer
+    than the service's --idle 2, and the service was gone before the test had connected to it."""
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def get(port, path, host=None, headers=()):
@@ -76,6 +86,9 @@ class ServerTest(unittest.TestCase):
         cls.proc.wait()
         cls.proc.stdout.close()
         cls.tmp.cleanup()
+
+    def setUp(self):
+        self.assertIsNone(self.proc.poll(), "the service ended before this test began")
 
     def ws(self, path, origin):
         import websockets
@@ -164,7 +177,6 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(asyncio.run(go()))
 
     def test_1_terms_are_found_in_materials_by_the_model_the_person_named(self):
-        import http.server
         import threading
         import time
 
@@ -185,7 +197,7 @@ class ServerTest(unittest.TestCase):
 
             def log_message(self, *a):
                 pass
-        llm = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        llm = ModelServer(("127.0.0.1", 0), Model)
         threading.Thread(target=llm.serve_forever, daemon=True).start()
         self.addCleanup(llm.shutdown)
         self.addCleanup(llm.server_close)
@@ -256,7 +268,6 @@ class ServerTest(unittest.TestCase):
 
     def test_1_term_finding_as_an_independent_review_left_it(self):
         """Stopped at once, other messages answered meanwhile, a server that is no model said as that."""
-        import http.server
         import socket
         import threading
         import time
@@ -276,7 +287,7 @@ class ServerTest(unittest.TestCase):
 
             def log_message(self, *a):
                 pass
-        llm = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+        llm = ModelServer(("127.0.0.1", 0), Model)
         threading.Thread(target=llm.serve_forever, daemon=True).start()
         self.addCleanup(llm.shutdown)
         self.addCleanup(llm.server_close)
